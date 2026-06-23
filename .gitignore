@@ -1,0 +1,8 @@
+# python bytecode
+__pycache__
+*.py[cod]
+*$py.class
+_deprecated
+.vscode
+.venv/
+env/
