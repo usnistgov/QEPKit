@@ -1,7 +1,7 @@
 # QEPKit
 
 ## Description
-A complimentary data analysis package to process quantum emitter localization and spectroscopic data acquired from experiments using pyQD.
+A complimentary data analysis package to process quantum emitter localization and spectroscopic data acquired from experiments using pyQD (https://github.com/usnistgov/pyQD).
 <!-- [A brief 2-3 sentence description of what the software does and how it relates to the research paper.] -->
 
 ## Disclaimer
@@ -11,8 +11,8 @@ NIST assumes no responsibility whatsoever for its use by other parties, and make
 
 The mention of specific commercial products or organizations does not imply endorsement by the National Institute of Standards and Technology (NIST).
 
-## Status: Archived
-This repository is provided as a static "snapshot" of the software used for the associated publication. It is not actively maintained.
+## Status: Maintenance Mode
+This repository is primarily a snapshot of the software used for the associated publication. It is in maintenance mode, meaning it is not under active development for new features, but occasional updates or critical bug fixes may be pushed intermittently.
 <!-- we can maybe point to a forked version on my personal github that I would push any updates to? -->
 
 <!-- do we need this? -->
