@@ -22,7 +22,7 @@ def fit_gaussian2d_in_roi(image_roi, model_spec='gaussian2d'):
     params.add('A', value=image_roi.max()-image_roi.min(), min=1e-6, max=1e5)
     params.add('x0', value=nx/2)
     params.add('y0', value=ny/2)
-    params.add('sigma_x', value=2.5, min=1, max=nx/4)
+    params.add('sigma_x', value=2.5, min=1, max=nx/2)   # was nx/4
     params.add('r', value=0.5, min=0.0, max=1)
     params.add('sigma_y', expr='r * sigma_x')  # depends on 'r' and 'sigma_x' defined above
     params.add('theta', value=1e-1, min=0, max=np.pi)

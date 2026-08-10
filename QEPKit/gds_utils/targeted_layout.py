@@ -1,38 +1,39 @@
-# analysis/gds_utils/assembler.py
-import gdstk
-import pandas as pd
-import numpy as np
-import string
+# analysis/gds_utils/targeted_layout.py
+import sys
 import re
 import time
-import copy
-import matplotlib.pyplot as plt
-from matplotlib import font_manager as fm
-from matplotlib import patches
-from matplotlib.collections import PatchCollection, LineCollection
+import gdstk
 import itertools
+import numpy as np
+import pandas as pd
 import networkx as nx
+from pathlib import Path
 
-from shapely.prepared import prep
+from matplotlib import patches
+import matplotlib.pyplot as plt
+from matplotlib.collections import PatchCollection, LineCollection
+
 from shapely.strtree import STRtree
+from shapely.ops import unary_union
 from shapely.affinity import translate, rotate
 from shapely.geometry import box, Polygon, MultiPolygon
-from shapely.ops import unary_union
 
-
-from QEPKit.gds_utils.text import (
+from .utils import cell_area
+from .fiducial_layout import LayoutSpec
+from .configs import DeviceSpec, LibrarySpec, LabelSpec, AssignmentSpec
+from .text import (
     text_to_polygons,
     load_fonts,
     get_font_scale,
 )
-from QEPKit.gds_utils.utils import cell_area
-from QEPKit.gds_utils.configs import DeviceSpec, LibrarySpec, LabelSpec, AssignmentSpec
-from pathlib import Path
-from typing import Union, Dict, Optional, Callable, Tuple, List
 
+from typing import Union, Dict, List
+from functools import wraps
 
+import logging
 
 def timeit(func):
+    @wraps(func)
     def wrapper(*args, **kwargs):
         t0 = time.time()
         result = func(*args, **kwargs)
@@ -41,23 +42,63 @@ def timeit(func):
         return result
     return wrapper
 
-# my v2
 class TargetedLayout:
-    @timeit
+    """Engine for assigning and assembling customized nanophotonic devices onto a pre-existing fiducial layout.
+
+    The TargetedLayout class uses experimental spectral and spatial data, 
+    checks spectral compatibility and spatial overlap constraints, and programmatically 
+    places the corresponding device footprints into a final hierarchical GDSII mask.
+
+    Attributes:
+        df (pd.DataFrame): The experimental dataset containing emitter coordinates and properties, continuously updated with assignment states.
+        layout_spec (LayoutSpec): The structural hierarchy of the fiducial mask.
+        footprint_library (gdstk.Library): The loaded GDS library containing device footprint cells.
+        reference_library (gdstk.Library): The loaded GDS library containing fiducial/marker patterns.
+        output_library (gdstk.Library): The fully assembled final GDS library.
+    """
     def __init__(
         self,
         df: pd.DataFrame,
+        layout_spec: LayoutSpec,
         footprint_library_spec: LibrarySpec,#Union[str, Path, gdstk.Library],
         reference_library_spec: LibrarySpec,#Optional[Union[str, Path, gdstk.Library]],
         label_spec: LabelSpec,
         device_specs: dict,
         assignment_spec = AssignmentSpec,
     ):
+        """Initializes the TargetedLayout engine.
+
+        Args:
+            df (pd.DataFrame): The experimental dataset containing emitter coordinates and properties.
+            layout_spec (LayoutSpec): Specification defining the hierarchy (quadrants, grids, fields) and coordinate mapping.
+            footprint_library_spec (LibrarySpec): Specification for the GDS library containing device footprints.
+            reference_library_spec (LibrarySpec): Specification for the GDS library containing the base fiducial patterns.
+            label_spec (LabelSpec): Specification for device text labeling parameters (font, anchor, layer).
+            device_specs (dict): Dictionary mapping device string names to `DeviceSpec` objects.
+            assignment_spec (AssignmentSpec, optional): Specification defining assignment logic and conflict resolution thresholds.
+        """
+        # setup some logging
+        self.logger = logging.getLogger(self.__class__.__name__)
+        self.logger.setLevel(logging.INFO)
+        # Prevent adding multiple handlers if the cell is run multiple times in Jupyter
+        if not self.logger.handlers:
+            # 1. Console/Jupyter Output
+            c_handler = logging.StreamHandler(sys.stdout)
+            c_handler.setFormatter(logging.Formatter('%(message)s'))
+            self.logger.addHandler(c_handler)
+            # 2. File Output
+            f_handler = logging.FileHandler('layout_generation.log', mode='w')
+            f_handler.setFormatter(logging.Formatter('%(asctime)s - %(levelname)s - %(message)s'))
+            self.logger.addHandler(f_handler)
+
         self.history = {}   # record of dataframe states
 
         # cleans df and prepares necessary rows
         self.df = self._initialize_df(df=df) 
+        self.logger.info(f"Initialized TargetedLayout with {len(self.df)} target emitters.")
+
         self.assignment_spec = assignment_spec
+        self.layout_spec = layout_spec
 
         # import the libraries and clean to prevent conflicts with output lib convention
         self.footprint_spec = footprint_library_spec
@@ -97,11 +138,10 @@ class TargetedLayout:
         self.label_spec = label_spec
         self.font_scale = get_font_scale(font=label_spec.font, height_um=label_spec.height)
 
-        # nominal hierarchy coordinates
-        self.field_coords = self.get_field_coords()
-        self.grid_coords = self.get_grid_coords()
-        self.quadrant_coords = self.get_quadrant_coords()
+        # --- THE FIX: DYNAMIC COORDINATE SYSTEM ---
+        self.hierarchy_coords = self._build_hierarchy_coords()
         self._build_global_origins()
+        # ------------------------------------------
 
         # private attributes & flags
         self._output_library = None
@@ -140,7 +180,27 @@ class TargetedLayout:
             self._build_overlap_graph(mode=self.assignment_spec.overlap_mode, thresh=self.assignment_spec.overlap_thresh)
         return self._overlap_graph
 
-
+    def _build_hierarchy_coords(self) -> Dict[str, Dict]:
+        coords = {}
+        for level in self.layout_spec.levels:
+            lvl_dict = {}
+            start_x = -((level.columns - 1) * level.pitch_x) / 2.0
+            start_y = ((level.rows - 1) * level.pitch_y) / 2.0
+            
+            for c in range(level.columns):
+                for r in range(level.rows):
+                    x = start_x + (c * level.pitch_x)
+                    y = start_y - (r * level.pitch_y)
+                    
+                    # The name_formatter is now the ULTIMATE source of truth!
+                    sub_id = level.name_formatter(c, r) if level.name_formatter else f"{c}x{r}"
+                    
+                    # We just map the formatter's exact string to the coordinates
+                    lvl_dict[sub_id] = (x, y)
+                    
+            coords[level.child.lower()] = lvl_dict
+        return coords
+    
     ###############################################################
     ######################## PUBLIC METHODS #######################
     ###############################################################
@@ -162,47 +222,43 @@ class TargetedLayout:
 
     @classmethod
     def from_snapshot(cls, snapshot_df: pd.DataFrame, base_layout: "TargetedLayout"):
+        """Creates a new TargetedLayout instance from a specific dataframe state snapshot.
+
+        This is useful for reverting to or inspecting a specific state in the assignment history.
+
+        Args:
+            snapshot_df (pd.DataFrame): The dataframe snapshot to initialize with.
+            base_layout (TargetedLayout): The existing layout instance to inherit configuration specs from.
+
+        Returns:
+            TargetedLayout: A new instance initialized with the snapshot's dataset state.
+        """
         return cls(
             df = snapshot_df.copy(),
             device_specs = base_layout.device_specs,
             assignment_spec = base_layout.assignment_spec,
             label_spec = base_layout.label_spec,
             reference_library_spec = base_layout.reference_spec,
-            footprint_library_spec = base_layout.footprint_spec
+            footprint_library_spec = base_layout.footprint_spec,
+            layout_spec = base_layout.layout_spec
         )
 
-    @classmethod
-    def get_field_coords(self):
-        """
-        Returns dictionary of field labels and their coordinates relative to grid center
-        """
-        field_dict = dict()
-        letters = list(string.ascii_uppercase[:9])
-        field_origins = np.ndarray((9,9), dtype=tuple)
-        for row in range(len(field_origins[0])):
-            for col in range(len(field_origins[1])):
-                origin = (-200+50*col, 200-50*row)        # determined from GDS array layout
-                field_id = letters[col]+str(row+1)
-                field_dict[field_id] = origin
-        return field_dict
+    # @classmethod
+    # def get_field_coords(self):
+    #     """Generates a dictionary of field labels and their coordinates relative to the grid center.
 
-    def get_grid_coords(self):
-        return {
-            0: (0, 0),      # here if reference pattern is just single grid
-            1: (-500, 500),
-            2: (500, 500),
-            3: (500, -500),
-            4: (-500, -500)
-        }
-    
-    def get_quadrant_coords(self):
-        return {
-            0: (0, 0),      # here if reference pattern is just single quadrant
-            1: (-2500, 2500),
-            2: (2500, 2500),
-            3: (2500, -2500),
-            4: (-2500, -2500)
-        }
+    #     Returns:
+    #         dict: Mapping of field IDs (e.g., 'A1') to (x, y) coordinate tuples.
+    #     """
+    #     field_dict = dict()
+    #     letters = list(string.ascii_uppercase[:9])
+    #     field_origins = np.ndarray((9,9), dtype=tuple)
+    #     for row in range(len(field_origins[0])):
+    #         for col in range(len(field_origins[1])):
+    #             origin = (-200+50*col, 200-50*row)        # determined from GDS array layout
+    #             field_id = letters[col]+str(row+1)
+    #             field_dict[field_id] = origin
+    #     return field_dict
 
     def compute_priority(
         self,
@@ -210,8 +266,15 @@ class TargetedLayout:
         size_tol=0.1,
         balance_weight=0.0,
     ):
-        """
-        populates self.df['priority'] with values for MWIS trimming
+        """Calculates and populates the assignment priority score for each device.
+
+        Used primarily for conflict resolution (e.g., MWIS trimming). If no priority map is provided, 
+        it defaults to a heuristic scoring system based on device footprint area and dataset distribution balance.
+
+        Args:
+            priority_map (dict, optional): Custom dictionary mapping device names to base priority scores.
+            size_tol (float, optional): Fractional area tolerance for grouping devices into the same size bin. Defaults to 0.1.
+            balance_weight (float, optional): Weight (0.0 to 1.0) applied to maintaining an even distribution of device types. Defaults to 0.0.
         """
         # if no user-defined priority map, default to size+num devices priority
         if priority_map is None:
@@ -256,22 +319,37 @@ class TargetedLayout:
         self.df['priority'] = self.df['device_type'].map(score_fn)
 
 
-
     @timeit
     def run_auto_assignment(self) -> List:
+        """Assigns devices to targeting emitters using a compatibility-aware, round-robin scheme.
+
+        Sorts devices into size bins, evaluates spectral compatibility, assigns them iteratively, 
+        and resolves physical overlaps. 
         """
-        Assign devices to emitters using a compatibility-aware, round-robin scheme
-        within size bins. Aims for a fair distribution of devices in the same bin.
-        Returns a list of TargetedLayouts to inspect assignment history
-        """
-        history = []
+        self.logger.info("Starting auto-assignment and overlap resolution...")
+        total_targets = len(self.df)
+
         # trim_options = trim_options or {'size_tol': 0.1, 'balance_weight': 0.5}
         size_bins = self._bin_devices_by_size(tol=self.assignment_spec.size_thresh)
+
+        # --- Log the Binning Summary ---
+        self.logger.info(f"\nGrouped footprint library into {len(size_bins)} size-ranked bins:")
+        for i, bin_devices in enumerate(size_bins):
+            dev_names = [name for name, _ in bin_devices]
+            # bin_devices contains tuples of (name, area), so we can extract the average area per bin
+            avg_area = sum([area for _, area in bin_devices]) / len(bin_devices)
+            self.logger.info(f"  - Bin {i+1}: {dev_names} (~{avg_area:.1f} µm²)")
+        self.logger.info("-" * 40) # visual separator
+        # ------------------------------------
+
         for i, bin_devices in enumerate(size_bins):
             if not bin_devices:
                 continue
             device_list = [name for name, _ in bin_devices]
             num_devices = len(device_list)
+
+            self.logger.info(f"\n[{i+1}/{len(size_bins)}] Assigning size bin: {device_list} (Default orientations)")
+
             # device_indices = {name: idx for idx, name in enumerate(device_list)}
             # --- Default orientation pass ---
             mask = self.df['device_type'].isna()
@@ -308,13 +386,16 @@ class TargetedLayout:
             self.trim_incompatible_devices()
             self.trim_marker_overlaps()
             self.trim_device_overlaps(rule=self.assignment_spec.trim_rule)
+
             # Then, do an extra pass for any other rotations of that device
             for dev_name, _ in bin_devices:
                 extra_orients = self.device_rotations[dev_name][1:]
                 for theta in extra_orients:
+                    self.logger.info(f"\n[{i+1}/{len(size_bins)}] Fallback assignment: '{dev_name}' rotated {theta} degrees")
                     mask = self.df['device_type'].isna()
                     unassigned = self.df.loc[mask].index
                     if len(unassigned) == 0:
+                        self.logger.info("  - No unassigned emitters left for this footprint.")
                         break
                     compat_matrix = self.compatibility_df.loc[unassigned, device_list].to_numpy(dtype=bool)
                     candidate_mask = compat_matrix.any(axis=1)
@@ -322,6 +403,7 @@ class TargetedLayout:
                     compat_matrix = compat_matrix[candidate_mask, :]
                     num_candidates = len(candidate_dots)
                     if num_candidates == 0:
+                        self.logger.info("  - No compatible emitters found for this footprint.")
                         continue
                     # Round-robin assignment for extra orientation
                     assigned_devices = []
@@ -341,12 +423,20 @@ class TargetedLayout:
                     self.trim_incompatible_devices()
                     self.trim_marker_overlaps()
                     self.trim_device_overlaps(rule=self.assignment_spec.trim_rule)
-            
+        # some more logging output
+        final_assigned = self.df['device_type'].notna().sum()
+        yield_pct = (final_assigned / total_targets) * 100 if total_targets > 0 else 0
+        self.logger.info(f"Assignment complete: {final_assigned}/{total_targets} devices successfully placed ({yield_pct:.1f}% yield).")
 
 
-    # @timeit
     def trim_incompatible_devices(self):
-        """ Removes spectrally incompatible devices """
+        """Removes assignments for devices that are spectrally incompatible with their targeted emitters.
+
+        Cross-references the assigned `device_type` with the calculated `compatibility_df`. If invalid, 
+        the device assignment is cleared from the dataframe.
+        """
+        active_before = self.df['device_type'].notna().sum()
+
         clear_cols = ['device_type', 'bbox', 'poly', 'undercut']
         device_col = self.df['device_type']
         row_idx = self.compatibility_df.index.get_indexer(device_col.index)
@@ -361,35 +451,64 @@ class TargetedLayout:
         self._devices_dirty = True
         self._hierarchy_dirty = True
 
+        # some more logging output
+        active_after = self.df['device_type'].notna().sum()
+        dropped = active_before - active_after
+        if dropped > 0:
+            self.logger.info(f"  - Dropped {dropped} devices: Spectrally incompatible.")
 
-    # @timeit
     def trim_marker_overlaps(self):
+        """Trims assigned devices whose physical footprint intersects with fiducial markers.
+
+        Queries the spatial STRtree of metallic marker bounding boxes against the core etch features 
+        (Shapely polygons) of the assigned devices. If an intersection is detected, the device assignment is cleared.
         """
-        Trims devices from self.df that have bbox overlaps with the given marker
-        cell names (e.g., 'corner_dots' or 'A1,A2,A3,A4...' field labels)
-        """
+        if not self.marker_bboxes or len(self.marker_bboxes) == 0 or self.marker_tree is None:
+            return
+        active_before = self.df['device_type'].notna().sum()
+
         clear_cols = ["device_type", "bbox", "poly", "undercut"]
         active_mask = self.df['device_type'].notna().values
         active_idx = self.df.index[active_mask].values
+        # --- Physical device core ONLY ---
         active_polys = self.df.loc[active_idx, 'poly'].to_numpy()
-        if len(active_polys)==0:
+        if len(active_polys) == 0:
             return
-        for idx, poly in zip(self.df.index[active_idx], active_polys):
+        for idx, poly in zip(active_idx, active_polys):
+            if poly is None:
+                continue
+            # Query spatial tree against metallic marker bounding boxes
             hits = self.marker_tree.query(poly)
-            if any(poly.intersects(self.marker_bboxes[m]) for m in hits):
+            # Trim if physical core intersects any marker box
+            if any(poly.intersects(self.marker_bboxes[m_idx]) for m_idx in hits):
                 self.df.loc[idx, clear_cols] = None
         self._snapshot_df('marker_overlap_trim')
-            
-        # we've mutated self.df, so flag for updates
         self._devices_dirty = True
         self._hierarchy_dirty = True
         self._graph_dirty = True
 
-    # @timeit
+        # some more logging output
+        active_after = self.df['device_type'].notna().sum()
+        dropped = active_before - active_after
+        if dropped > 0:
+            self.logger.info(f"  - Dropped {dropped} devices: Intersects fiducial markers.")
+
     def trim_device_overlaps(self, rule='mis'):
+        """Resolves spatial conflicts between adjacent assigned devices using graph theory.
+
+        Constructs an overlap graph where nodes are devices and edges are spatial overlaps.
+        Uses independent set algorithms to determine which devices to keep to maximize yield.
+
+        Args:
+            rule (str, optional): Conflict resolution strategy. 
+                'mis' uses Maximum Independent Set (unweighted, maximizes raw count).
+                'mwis' uses Maximum Weight Independent Set (weighted by device priority). 
+                Defaults to 'mis'.
+
+        Raises:
+            ValueError: If an invalid overlap trim rule is provided.
         """
-        Trims devices from self.df following the specified rule
-        """
+        active_before = self.df['device_type'].notna().sum()
         # make sure priority is updated if using MWIS trimming
         if rule == 'mwis':
             self.compute_priority(
@@ -414,29 +533,68 @@ class TargetedLayout:
         self._devices_dirty = True
         self._hierarchy_dirty = True
 
+        # some more logging output
+        active_after = self.df['device_type'].notna().sum()
+        dropped = active_before - active_after
+        if dropped > 0:
+            self.logger.info(f"  - Dropped {dropped} devices: Device-to-device spatial conflict ({rule.upper()}).")
+    
+
     def plot_assignment_hist(self, nbins=30, ax=None):
+        """Plots a stacked histogram of assigned device wavelengths overlaid on the total available emitters.
+
+        Args:
+            nbins (int, optional): Number of histogram bins. Defaults to 30.
+            ax (matplotlib.axes.Axes, optional): Pre-existing axes for the plot. If None, a new figure is created.
+
+        Returns:
+            tuple: (fig, ax) containing the matplotlib figure and axes.
+        """
         if ax is None:
-            fig, ax = plt.subplots(1,1,figsize=(8,5))
+            fig, ax = plt.subplots(1, 1, figsize=(8, 5))
         else:
             fig = ax.get_figure()
+            
         assigned = self.df.dropna(subset=['device_type', 'x_wavl'])
         grouped = assigned.groupby('device_type')
-        all_wvls = self.df["x_wavl"].values
-        bins = np.linspace(np.min(all_wvls), np.max(all_wvls), nbins+1)
+        
+        valid_wvls = self.df["x_wavl"].dropna().values
+        if len(valid_wvls) == 0:
+            print("No valid wavelengths found to plot.")
+            return fig, ax
+            
+        bins = np.linspace(np.min(valid_wvls), np.max(valid_wvls), nbins+1)
+        
         wvls = []
         labels = []
         for name, group in grouped:
-            wvls.append(group['x_wavl'])
+            wvls.append(group['x_wavl'].values)
             labels.append(name)
-            # ax.hist(group['x_wavl'], bins=bins, alpha=0.5, label=name, edgecolor='k', stacked=False)
-        ax.hist(wvls, bins=bins, alpha=1, label=labels, edgecolor='k', stacked=True)
-        ax.hist(self.df.x_wavl.values, bins=bins, alpha=0.1, edgecolor='k', color='grey')
+            
+        if wvls:
+            ax.hist(wvls, bins=bins, alpha=1, label=labels, edgecolor='k', stacked=True)
+            
+        # Plot all available dots in the background
+        ax.hist(valid_wvls, bins=bins, alpha=0.1, edgecolor='k', color='grey')
         ax.set_xlabel('QD Wavelength (nm)')
         ax.set_ylabel('Count')
-        ax.legend(loc='lower left', bbox_to_anchor=(0,1))
-        return fig,ax
+        # Only draw legend if we actually have assigned devices
+        if labels:
+            ax.legend(loc='lower left', bbox_to_anchor=(0, 1))
+        return fig, ax
     
     def plot_device_count(self, ax=None, color='b', alpha=1, label=""):
+        """Plots a bar chart detailing the total count of each successfully assigned device type.
+
+        Args:
+            ax (matplotlib.axes.Axes, optional): Pre-existing axes for the plot. If None, a new figure is created.
+            color (str, optional): Face color for the bars. Defaults to 'b'.
+            alpha (float, optional): Opacity for the bars. Defaults to 1.
+            label (str, optional): Legend label. Defaults to "".
+
+        Returns:
+            tuple: (fig, ax) containing the matplotlib figure and axes.
+        """
         import textwrap
         if ax is None:
             fig, ax = plt.subplots(1,1,figsize=(6,5))
@@ -459,82 +617,96 @@ class TargetedLayout:
         grid = None,
         quadrant = None,
     ):
-        """
-        Plotter to visualize the overlap graph
+        """Visualizes the spatial overlap graph of devices and fiducial markers.
+
+        Draws device polygons and bounding boxes. Highlights conflicting devices (red) vs independent 
+        devices (green). Connects overlapping devices with lines representing the graph edges.
+
+        Args:
+            ax (matplotlib.axes.Axes, optional): Pre-existing axes. If None, a new figure is created.
+            field (str, optional): Filter rendering to a specific field ID (e.g., 'A0'). Defaults to None.
+            grid (str, optional): Filter rendering to a specific grid ID. Defaults to None.
+            quadrant (str, optional): Filter rendering to a specific quadrant ID. Defaults to None.
+
+        Returns:
+            tuple: (fig, ax) containing the matplotlib figure and axes.
         """
         if self.overlap_graph is None or self._graph_dirty:
-            self.build_overlap_graph(device_buffer=self.device_buffer)
+            self._build_overlap_graph(mode=self.assignment_spec.overlap_mode, thresh=self.assignment_spec.overlap_thresh)
+            
         if ax is None:
             fig, ax = plt.subplots(1,1, figsize=(6,6))
         else:
             fig = ax.get_figure()
+            
         df_subset = self.df.copy()
         if quadrant is not None:
-            df_subset = df_subset[df_subset.quadrant==quadrant]
+            df_subset = df_subset[df_subset.quadrant == quadrant]
         if grid is not None:
-            df_subset = df_subset[df_subset.grid==grid]
+            df_subset = df_subset[df_subset.grid == grid]
         if field is not None:
-            df_subset = df_subset[df_subset.field==field]
+            df_subset = df_subset[df_subset.field == field]
+            
         df_subset = df_subset.dropna(subset=['device_type'])
         subset_nodes = [i for i in self.overlap_graph.nodes if i in df_subset.index]
-        self.tmp_nodes = subset_nodes
-        self.tmp_df = df_subset
+        
         if not subset_nodes:
             print("No devices match the filter criteria.")
-            return
-        # Build subgraph
+            return fig, ax
+            
         H = self.overlap_graph.subgraph(subset_nodes).copy()
         pos = {}
         node_colors = []
-        # rects for device boxes
-        dev_rects = []
         dev_polys = []
         xmin = ymin = float(np.inf)
         xmax = ymax = float(-np.inf)
+        
         for n in subset_nodes:
             (x0, y0), (x1, y1) = df_subset.at[n, "bbox"]
-            x,y = df_subset.at[n, 'undercut'].simplify(0.5).exterior.xy
-            coords = list(zip(x,y))
+            x, y = df_subset.at[n, 'undercut'].simplify(0.5).exterior.xy
+            coords = list(zip(x, y))
             poly = patches.Polygon(coords, closed=True)
             dev_polys.append(poly)
-            # update bounds
-            xmin = min(xmin, x0)
-            xmax = max(xmax, x1)
-            ymin = min(ymin, y0)
-            ymax = max(ymax, y1)
-            # rect = patches.Rectangle((x0,y0), np.abs(x1-x0), np.abs(y1-y0))
-            # dev_rects.append(rect)
+            
+            xmin, xmax = min(xmin, x0), max(xmax, x1)
+            ymin, ymax = min(ymin, y0), max(ymax, y1)
+            
             node_colors.append("red" if H.degree[n] else "green")
-            # pos[n] = ((x0 + x1) / 2, (y0 + y1) / 2)
             pos[n] = self.df.at[n, 'global_origin']
-        # dev_pc = PatchCollection(dev_rects, facecolor=node_colors, edgecolor='black', alpha=0.5)
+            
         dev_pc = PatchCollection(dev_polys, facecolor=node_colors, edgecolor='black', alpha=0.5)
         ax.add_collection(dev_pc)
-        # rects for marker boxes
-        fid_rects = []
+        
         if self.marker_bboxes:
+            fid_rects = []
             for bb in self.marker_bboxes:
-                x0, y0, x1, y1 = bb.bounds#bb
-                rect = patches.Rectangle((x0,y0), np.abs(x1-x0), np.abs(y1-y0))
+                x0, y0, x1, y1 = bb.bounds
+                rect = patches.Rectangle((x0, y0), np.abs(x1-x0), np.abs(y1-y0))
                 fid_rects.append(rect)
             fid_pc = PatchCollection(fid_rects, facecolor='grey', edgecolor='black', alpha=1)
             ax.add_collection(fid_pc)
+            
         lines = [((pos[u][0], pos[u][1]), (pos[v][0], pos[v][1])) for u, v in H.edges]
         lc = LineCollection(lines, colors='black', linewidth=1.5, zorder=-1)
         ax.add_collection(lc)
+        
+        badge_style = dict(boxstyle="round,pad=0.3", facecolor="white", edgecolor="gray", alpha=0.85)
+
         for q in df_subset.quadrant.unique():
-            qpos = self.quadrant_coords[q]
-            qtext = f'quadrant {q}'
-            ax.text(x=qpos[0], y=qpos[1], s=qtext, ha='center', clip_on=True)
+            qpos = self.hierarchy_coords.get('quadrant', {}).get(q, (0.0, 0.0))
+            if str(q).strip() != "":
+                # 2. Add the bbox and zorder=10 to force it to the front
+                ax.text(x=qpos[0], y=qpos[1], s=f'Quadrant {q}', ha='center', 
+                        bbox=badge_style, zorder=10, clip_on=True)
+                
             for g in df_subset.grid.unique():
-                gpos = self.grid_coords[g]
-                gpos = np.sum([gpos, qpos], axis=0)
-                gtext = f'grid {g}'
-                if g in [1,2]:
-                    dy=-300
-                else:
-                    dy=300
-                ax.text(x=gpos[0], y=gpos[1]+dy, s=gtext, ha='center', clip_on=True)
+                gpos_local = self.hierarchy_coords.get('grid', {}).get(g, (0.0, 0.0))
+                gpos = np.sum([gpos_local, qpos], axis=0)
+                
+                dy = -300 if "1" in str(g) or "2" in str(g) else 300
+                ax.text(x=gpos[0], y=gpos[1]+dy, s=f'Grid {g}', ha='center', 
+                        bbox=badge_style, zorder=10, clip_on=True)
+
         pad = 50
         ax.set_xlim(xmin-pad, xmax+pad)
         ax.set_ylim(ymin-pad, ymax+pad)
@@ -543,9 +715,13 @@ class TargetedLayout:
 
     @timeit
     def write_gds(self, out_path: Union[str, Path]):
-        """
-        Builds and write assembled layout to GDS file
-        using the current state of self.df
+        """Builds the final hierarchical GDS library and writes it to disk.
+
+        Forces a build of the assembly hierarchy, referencing the base layout, generating custom labels, 
+        and placing the assigned footprints, before saving the compiled binary.
+
+        Args:
+            out_path (Union[str, Path]): Destination file path (e.g., 'output_mask.gds').
         """
         self.output_library.write_gds(str(out_path))
 
@@ -553,7 +729,6 @@ class TargetedLayout:
     ###################### PROPERTY BUILDERS ######################
     ###############################################################
     """ These builder are designed to exclusively mutate private attrs rather than return them """
-    # @timeit
     def _build_all_label_cells(self, layer, font, anchor):
         """
         Creates cells for each unique label in the dataframe.
@@ -574,19 +749,24 @@ class TargetedLayout:
             self._label_cells[row['label_cell']] = cell
         self._labels_dirty = False
 
-    def _build_global_origins(self,):
-        """
-        A helper to vectorize global coordinate calculation on initialization
-        """
-        q_coords = np.stack([np.array(self.quadrant_coords[q]) for q in sorted(self.quadrant_coords)])
-        g_coords = np.stack([np.array(self.grid_coords[g]) for g in sorted(self.grid_coords)])
+
+    def _build_global_origins(self):
+        """ Vectorizes global coordinate calculation dynamically based on LayoutSpec. """
         d_coords = self.df[['x_um', 'y_um']].to_numpy()
-        q_idx = self.df['quadrant'].to_numpy()
-        g_idx = self.df['grid'].to_numpy()
-        q_vecs = q_coords[q_idx]
-        g_vecs = g_coords[g_idx]
-        f_vecs = np.stack(self.df['field'].map(self.field_coords).to_numpy())#f_coords[f_idx]
-        global_origins = q_vecs+g_vecs+f_vecs+d_coords
+        global_origins = d_coords.copy() 
+        
+        # sum up all hierarchical levels
+        for level in self.layout_spec.levels:
+            lvl_name = level.child.lower()  
+            if lvl_name in self.df.columns and lvl_name in self.hierarchy_coords:
+                lvl_map = self.hierarchy_coords[lvl_name]
+                vecs = np.stack(self.df[lvl_name].map(lvl_map).to_numpy())
+                global_origins += vecs
+                
+        # add the global offset defined in LayoutSpec
+        if self.layout_spec.global_offset:
+            global_origins += np.array(self.layout_spec.global_offset)
+            
         self.df['global_origin'] = list(global_origins)
 
     def _build_single_assembled_device_cell(self, row) -> gdstk.Cell:
@@ -619,51 +799,50 @@ class TargetedLayout:
         label_offset = R @ np.array(label_offset)# + np.array(label_offset)
         wrapped_cell.add(gdstk.Reference(lab_cell, origin=label_offset))
         return wrapped_cell
+
     
     def _update_df(self, rows=None):
-        """
-        Updates self.df with bbox and poly info given the currently assigned device
-        """
         if rows is None:
             rows = self.df.index[self.df["device_type"].notna()]
         
         for idx in rows:
             row = self.df.loc[idx]
+            origin = row.global_origin
+            
+            if pd.isna(origin).any():
+                self.df.at[idx, 'device_type'] = None
+                continue
+            
             theta = np.deg2rad(row['rotation_deg'])
-            origin = row.global_origin#[row['cell_name']]
             foot_poly = self.footprint_polys[row['device_type']]
             undercut_poly = self.undercut_polys[row['device_type']]
+            
             if theta != 0:
-                # rot_poly = rotate(foot_poly, theta, origin=rot_origin, use_radians=True)
                 rot_poly = rotate(foot_poly, theta, origin=(0,0), use_radians=True)
                 rot_undercut = rotate(undercut_poly, theta, origin=(0,0), use_radians=True)
             else:
                 rot_poly = foot_poly
                 rot_undercut = undercut_poly
+                
             abs_poly = translate(rot_poly, xoff=origin[0], yoff=origin[1])
             abs_undercut = translate(rot_undercut, xoff=origin[0], yoff=origin[1])
 
-            # use different bbox polygons depending on how overlap should be checked
             if self.assignment_spec.overlap_mode=='coarse':
-                # if coarse, use device bbox for speed
                 abs_bb = (abs_poly.bounds[0:2], abs_poly.bounds[2:])
             elif self.assignment_spec.overlap_mode=='fine':
-                # if fine, use undercut bbox for checking undercut overlap instead
                 abs_bb = (abs_undercut.bounds[0:2], abs_undercut.bounds[2:])
-            # for each assigned device, also include global bounding bboxes, device polygon(s), undercut polys
-            self.df.at[row.name, 'bbox'] = abs_bb
-            self.df.at[row.name, 'poly'] = abs_poly
-            self.df.at[row.name, 'undercut'] = abs_undercut
-        self._snapshot_df(f'assignment') # update history after assignment
+                
+            self.df.at[idx, 'bbox'] = abs_bb
+            self.df.at[idx, 'poly'] = abs_poly
+            self.df.at[idx, 'undercut'] = abs_undercut
+            
+        self._snapshot_df('assignment')
         
-
-    # @timeit
     def _build_all_assembled_device_cells(self):
         """
         Constructs all unique footprint+label cells for assigned devices.
         Stores them in self.assembled_cells keyed by row['cell_label'] 
         """
-        # we must initialize an empty column or pandas gets confused
         if 'bbox' not in self.df.columns:
             self.df['bbox'] = None
         if 'poly' not in self.df.columns:
@@ -672,55 +851,102 @@ class TargetedLayout:
         self._assembled_cells = {}
         for i, row in self.df.iterrows():
             cell_name = row['cell_name']
-            # skip the row if it doesn't need updated
-            if not row.get('device_type'):
+            
+            if pd.isna(row.get('device_type')):
                 continue
+            
             if row['cell_name'] in self._assembled_cells:
                 continue
             cell = self._build_single_assembled_device_cell(row)
             self._assembled_cells[cell_name] = cell
         self._devices_dirty = False
 
-    # @timeit
     def _build_device_hierarchy(self):
-        """
-        Builds and populates the quadrant/grid/field hierarchy assigned devices
-        e.g., ASSIGNED_DEVICES-> QX_DEVICES -> QX_GY_DEVICES -> QX_GY_FZ_DEVICES -> dev instances
-        """
+        """ Dynamically builds the hierarchy strictly Top-Down (Grid -> Field -> Device). """
         self._hierarchy_dirty = False        
         hierarchy = {
             'root': gdstk.Cell("ASSIGNED_DEVICES"),
-            'quadrants': {},
-            'grids': {},
-            'fields': {}
+            'cells': {}
         }
         root = hierarchy['root']
-        for q, group_q in self.df.groupby('quadrant'):
-            quadrant_cell = gdstk.Cell(f"Q{q}_DEVICES")
-            hierarchy['quadrants'][q] = quadrant_cell
-            quadrant_origin = self.quadrant_coords[q]
+        global_offset = self.layout_spec.global_offset or (0.0, 0.0)
 
-            for g, group_g in group_q.groupby('grid'):
-                grid_cell = gdstk.Cell(f"Q{q}_G{g}_DEVICES")
-                hierarchy['grids'][(q,g)] = grid_cell
-                grid_origin = self.grid_coords[g]
+        level_names = [lvl.child.lower() for lvl in reversed(self.layout_spec.levels)]
 
-                for f, group_f in group_g.groupby('field'):
-                    field_cell = gdstk.Cell(f"Q{q}_G{g}_{f}_DEVICES")
-                    hierarchy['fields'][(q,g,f)] = field_cell
-                    field_origin = self.field_coords[f]
-
-                    for _, row in group_f.iterrows():
-                        # skip unassigned devices
-                        if row.device_type is None:
-                            continue
-                        dev_instance = self.assembled_cells[row['cell_name']]
+        def build_level(df_subset, level_idx, parent_cell, parent_prefix):
+            if level_idx >= len(level_names):
+                for _, row in df_subset.iterrows():
+                    if pd.notna(row.get('device_type')):
+                        dev_inst = self.assembled_cells[row['cell_name']]
                         origin = (row['x_um'], row['y_um'])
-                        field_cell.add(gdstk.Reference(dev_instance, origin=origin))
-                    grid_cell.add(gdstk.Reference(field_cell, origin=field_origin))
-                quadrant_cell.add(gdstk.Reference(grid_cell, origin=grid_origin))
-            root.add(gdstk.Reference(quadrant_cell, origin=quadrant_origin))
+                        parent_cell.add(gdstk.Reference(dev_inst, origin=origin))
+                return
+
+            current_level = level_names[level_idx]
+            
+            # Gracefully skip if this hierarchy level is entirely missing
+            if current_level not in df_subset.columns or df_subset[current_level].isna().all():
+                build_level(df_subset, level_idx + 1, parent_cell, parent_prefix)
+                return
+                
+            for level_val, group in df_subset.groupby(current_level, dropna=False):
+                if pd.isna(level_val):
+                    build_level(group, level_idx + 1, parent_cell, parent_prefix)
+                    continue
+
+                # Create a clean prefix for unique GDS cell naming (e.g., "grid 1" -> "grid 1_A0")
+                current_prefix = f"{parent_prefix}_{level_val}" if parent_prefix else str(level_val)
+                cell_name = f"{current_prefix}_DEVICES"
+                
+                # Safely create or fetch the cell to avoid GDS duplication issues
+                if cell_name not in hierarchy['cells']:
+                    level_cell = gdstk.Cell(cell_name)
+                    hierarchy['cells'][cell_name] = level_cell
+                else:
+                    level_cell = hierarchy['cells'][cell_name]
+                
+                # Recurse downward into the next tier
+                build_level(group, level_idx + 1, level_cell, current_prefix)
+                
+                # Fetch local origin for this specific container
+                origin = self.hierarchy_coords.get(current_level, {}).get(level_val, (0.0, 0.0))
+                
+                # Apply the global layout shift ONLY at the absolute top-most level
+                if level_idx == 0:
+                    origin = (origin[0] + global_offset[0], origin[1] + global_offset[1])
+                    
+                parent_cell.add(gdstk.Reference(level_cell, origin=origin))
+
+        # Kick off the recursion from the root with an empty prefix
+        build_level(self.df, 0, root, "")
         self._hierarchy_cells = hierarchy
+
+
+    def _extract_footprint_polygons(self, layer=0, datatype=0):
+        """
+        Extracts polygons necessary for exact overlap checks.
+        Uses apply_repetitions and include_paths to guarantee complex paths are flattened.
+        """
+        poly_dict = {}
+        for name, cell in self.footprint_cells.items():
+            # gdstk automatically flattens paths and references into primitive polygons
+            all_polys = cell.get_polygons(apply_repetitions=True, include_paths=True)
+            
+            # Filter down to the core etch layer
+            target_polys = [p for p in all_polys if p.layer == layer and p.datatype == datatype]
+            
+            if target_polys:
+                shapely_polys = [Polygon(p.points) for p in target_polys]
+                poly = unary_union(shapely_polys) 
+            else:
+                poly = Polygon()
+                
+            pad = self.device_specs[name].buffer
+            if pad != 0.0 and not poly.is_empty:
+                poly = poly.buffer(pad)
+                
+            poly_dict[name] = poly
+        return poly_dict
 
 
     @timeit
@@ -749,10 +975,14 @@ class TargetedLayout:
             lib.add(self.label_cells[lab])
         for inst in used_instances:
             lib.add(self.assembled_cells[inst])
+        # lib.add(self.hierarchy_cells['root'])
+        # lib.add(*self.hierarchy_cells['quadrants'].values())
+        # lib.add(*self.hierarchy_cells['grids'].values())
+        # lib.add(*self.hierarchy_cells['fields'].values())
+        # NEW DYNAMIC WAY:
         lib.add(self.hierarchy_cells['root'])
-        lib.add(*self.hierarchy_cells['quadrants'].values())
-        lib.add(*self.hierarchy_cells['grids'].values())
-        lib.add(*self.hierarchy_cells['fields'].values())
+        if 'cells' in self.hierarchy_cells:
+            lib.add(*self.hierarchy_cells['cells'].values())
 
         # add the reference patterns if present
         if getattr(self, "reference_cells"):
@@ -768,91 +998,78 @@ class TargetedLayout:
         lib.remap(layer_map)
         self._output_library = lib
 
-
-    # @timeit
     def _build_overlap_graph(self, mode='coarse', thresh=0.0):
         """
         Constructs a networkx overlap graph using bounding boxes of devices.
-        Fully vectorized for fast execution on large layouts.
+        Optimized to chunk processing by quadrant and grid to avoid O(N^2) global checks.
         """
         G = nx.Graph()
-        indices = []
-        bboxes_list = []
-        # Collect valid devices
-        for idx, row in self.df.iterrows():
-            if row['device_type'] is None or row['bbox'] is None:
-                continue
-            device_buffer = self.device_specs[row['device_type']].buffer
-            indices.append(idx)
-            xmin, ymin = row["bbox"][0]
-            xmax, ymax = row["bbox"][1]
-            if device_buffer != 0.0:
-                xmin -= device_buffer
-                ymin -= device_buffer
-                xmax += device_buffer
-                ymax += device_buffer
-            bboxes_list.append([xmin, ymin, xmax, ymax])
-            G.add_node(idx)
-        if not bboxes_list:
-            self._overlap_graph = G
-            self._graph_dirty = False
-            return
-        indices = np.array(indices)
-        bboxes = np.array(bboxes_list)  # shape (N, 4)
-        x_min = bboxes[:, 0][:, None]
-        y_min = bboxes[:, 1][:, None]
-        x_max = bboxes[:, 2][:, None]
-        y_max = bboxes[:, 3][:, None]
+        valid_df = self.df.dropna(subset=['device_type', 'bbox'])
+        G.add_nodes_from(valid_df.index)
 
-        # Vectorized bbox intersection check
-        # Each cell compared only to cells with index > i
-        N = len(bboxes)
-        for i in range(N):
-            # Compare i-th box to all boxes with j > i
-            if i + 1 >= N:
+        # CHUNK THE CHECKS: Only compare devices within the same quadrant & grid
+        # for (q, g), group in valid_df.groupby(['quadrant', 'grid']):
+        for (q, g), group in valid_df.groupby(['quadrant', 'grid'], dropna=False):
+            indices = group.index.to_numpy()
+            if len(indices) < 2:
                 continue
-            # slice remaining boxes
-            x_min_j = x_min[i+1:].flatten()
-            y_min_j = y_min[i+1:].flatten()
-            x_max_j = x_max[i+1:].flatten()
-            y_max_j = y_max[i+1:].flatten()
-            # Overlap condition
-            overlap_mask = (x_min[i] < x_max_j) & (x_max[i] > x_min_j) & \
-                        (y_min[i] < y_max_j) & (y_max[i] > y_min_j)
-            overlap_j = np.where(overlap_mask)[0] + (i + 1)  # adjust indices
-            # Add edges for overlapping boxes
 
-            # trying an undercut overlap area criteria to consider intersecting
-            undercut_i = self.df.loc[indices[i], 'undercut']
-            poly_i = self.df.loc[indices[i], 'poly']
-            for j in overlap_j:
-                # use this for only bbox (this is bbox of device region) overlap 
-                if mode=='coarse':
-                    G.add_edge(indices[i], indices[j])
+            bboxes_list = []
+            for idx in indices:
+                row = group.loc[idx]
+                device_buffer = self.device_specs[row['device_type']].buffer
+                xmin, ymin = row["bbox"][0]
+                xmax, ymax = row["bbox"][1]
+                if device_buffer != 0.0:
+                    xmin -= device_buffer
+                    ymin -= device_buffer
+                    xmax += device_buffer
+                    ymax += device_buffer
+                bboxes_list.append([xmin, ymin, xmax, ymax])
+
+            bboxes = np.array(bboxes_list)
+            x_min = bboxes[:, 0][:, None]
+            y_min = bboxes[:, 1][:, None]
+            x_max = bboxes[:, 2][:, None]
+            y_max = bboxes[:, 3][:, None]
+
+            N = len(bboxes)
+            for i in range(N):
+                if i + 1 >= N:
                     continue
+                    
+                overlap_mask = (x_min[i] < x_max[i+1:].flatten()) & (x_max[i] > x_min[i+1:].flatten()) & \
+                               (y_min[i] < y_max[i+1:].flatten()) & (y_max[i] > y_min[i+1:].flatten())
+                overlap_j = np.where(overlap_mask)[0] + (i + 1)
 
-                elif mode=='fine':
-                    undercut_j = self.df.loc[indices[j], 'undercut']
-                    poly_j = self.df.loc[indices[j], 'poly']
-                    # hard rule: overlapping if ANY device polygons intersect
-                    if poly_i.intersects(poly_j):
-                        G.add_edge(indices[i], indices[j])
+                idx_i = indices[i]
+                poly_i = self.df.loc[idx_i, 'poly']
+                undercut_i = self.df.loc[idx_i, 'undercut']
+                
+                for j in overlap_j:
+                    idx_j = indices[j]
+                    if mode == 'coarse':
+                        G.add_edge(idx_i, idx_j)
                         continue
-                    # soft_rule, overlapping if undercut overlap
-                    overlap = undercut_i.intersection(undercut_j)
-                    if overlap:
-                        if thresh==0:
-                            G.add_edge(indices[i], indices[j])
+                    elif mode == 'fine':
+                        poly_j = self.df.loc[idx_j, 'poly']
+                        undercut_j = self.df.loc[idx_j, 'undercut']
+                        
+                        if poly_i.intersects(poly_j):
+                            G.add_edge(idx_i, idx_j)
                             continue
-                        min_area = np.min([undercut_i.area, undercut_j.area])
-                        frac_overlap = overlap.area/min_area
-                        if frac_overlap > thresh:
-                            G.add_edge(indices[i], indices[j])
+                            
+                        overlap = undercut_i.intersection(undercut_j)
+                        if overlap:
+                            if thresh == 0:
+                                G.add_edge(idx_i, idx_j)
+                                continue
+                            min_area = np.min([undercut_i.area, undercut_j.area])
+                            if (overlap.area / min_area) > thresh:
+                                G.add_edge(idx_i, idx_j)
 
         self._overlap_graph = G
         self._graph_dirty = False
-
-
     ###############################################################
     ####################### PRIVATE METHODS #######################
     ###############################################################
@@ -880,21 +1097,32 @@ class TargetedLayout:
                 current = [(name, area)]
         bins.append(current)
         return bins
-    
+
     def _extract_footprint_polygons(self, layer=0, datatype=0):
         """
-        Helper for one-time extraction of polygons necessary for exact overlap checks
+        Helper for one-time extraction of polygons necessary for exact overlap checks.
+        Uses get_polygons() to guarantee paths and references are fully flattened.
         """
         poly_dict = {}
         for name, cell in self.footprint_cells.items():
-            polys = [Polygon(p.points) for p in cell.polygons if p.layer==layer and p.datatype==datatype]
-            poly = MultiPolygon(polys)
+            # gdstk automatically flattens paths and references into polygons
+            all_polys = cell.get_polygons(apply_repetitions=True, include_paths=True)
+            
+            # Filter manually to the core etch layer
+            target_polys = [p for p in all_polys if p.layer == layer and p.datatype == datatype]
+            
+            if target_polys:
+                shapely_polys = [Polygon(p.points) for p in target_polys]
+                poly = unary_union(shapely_polys) 
+            else:
+                poly = Polygon()
+                
             pad = self.device_specs[name].buffer
-            if pad != 0.0:
+            if pad != 0.0 and not poly.is_empty:
                 poly = poly.buffer(pad)
+                
             poly_dict[name] = poly
         return poly_dict
-    
     def _extract_footprint_bboxes(self, pad=0.0):
         bbox_dict = {}
         for name, cell in self.footprint_cells.items():
@@ -1002,29 +1230,38 @@ class TargetedLayout:
             df['priority'] = 1.0
         return df
 
-
     def _extract_cell_bboxes(self, target_cells):
         """
-        Extracts a list of absolute ((xmin,ymin),(xmax,ymax)) bounding boxes of
-        all instances of cells with names in `target_cells`
+        Extracts absolute Shapely box geometries for all instances of cell names in target_cells,
+        properly accounting for parent cell reference translations/rotations.
         """
-        if target_cells is None or len(target_cells)==0:
+        if target_cells is None or len(target_cells) == 0 or not getattr(self, "reference_library", None):
             return []
+            
         top_cell = self.reference_library.top_level()[0]
         bboxes = []
-        def traverse(refs, origin=(0,0)):
-            for r in refs:
-                abs_origin = (origin[0] + r.origin[0], origin[1] + r.origin[1])
+
+        def traverse(cell, current_origin=(0.0, 0.0)):
+            for r in cell.references:
+                # Accumulate absolute origin
+                abs_origin = (current_origin[0] + r.origin[0], current_origin[1] + r.origin[1])
+                
                 if r.cell.name in target_cells:
                     (xmin, ymin), (xmax, ymax) = r.bounding_box()
-                    abs_bb = (
-                        (xmin + origin[0], ymin + origin[1]),
-                        (xmax + origin[0], ymax + origin[1])
+                    # Apply absolute shift
+                    abs_bb = box(
+                        xmin + current_origin[0], 
+                        ymin + current_origin[1], 
+                        xmax + current_origin[0], 
+                        ymax + current_origin[1]
                     )
-                    bboxes.append(box(abs_bb[0][0], abs_bb[0][1], abs_bb[1][0], abs_bb[1][1]))
+                    bboxes.append(abs_bb)
+                
+                # Recurse down sub-references
                 if r.cell.references:
-                    traverse(r.cell.references, abs_origin)
-        traverse(top_cell.references)
+                    traverse(r.cell, abs_origin)
+
+        traverse(top_cell)
         return bboxes
 
     @staticmethod
@@ -1037,17 +1274,20 @@ class TargetedLayout:
             return src#{c.name: c for c in src.cells}
         else:
             raise TypeError("Expected path or gdstk.Library")
-    
+
+    # should we have a more flexible version that parses better?
     def _normalize_hierarchy(self, row):
-        """ Helper to convert quadrant,grid,dot_id strings to integers """
+        """ Helper to clean basic IDs without forcing empty strings for missing data """
         def parse_id(val):
             m = re.search(r'\d+', str(val))
             return int(m.group()) if m else 0
+            
         return pd.Series({
-            "quadrant": parse_id(row["quadrant"]),
-            "grid": parse_id(row["grid"]),
-            "field": row["field"].upper(),
-            "dot_id": parse_id(row["dot_id"])
+            # Use None instead of "" so pd.isna() can catch it later
+            "quadrant": str(row["quadrant"]).strip() if pd.notna(row.get("quadrant")) else None,
+            "grid": str(row["grid"]).strip() if pd.notna(row.get("grid")) else None,
+            "field": str(row["field"]).strip().upper() if pd.notna(row.get("field")) else None,
+            "dot_id": parse_id(row.get("dot_id", 0))
         })
     
     def _get_label_text(self, row):
@@ -1056,8 +1296,18 @@ class TargetedLayout:
         return s
 
     def _get_unique_cell_id(self, row):
-        s = f"Q{row.quadrant}_G{row.grid}_{row.field}_D{row.dot_id}"
-        return s
+        parts = []
+        # Only append the hierarchy parts if they actually exist
+        if pd.notna(row.get('quadrant')):
+            parts.append(str(row['quadrant']))
+        if pd.notna(row.get('grid')):
+            parts.append(str(row['grid']))
+        if pd.notna(row.get('field')):
+            parts.append(str(row['field']))
+            
+        parts.append(f"D{row.get('dot_id', 0)}")
+        
+        return "_".join(parts)
 
     def _text_to_cell(
         self,
@@ -1079,6 +1329,7 @@ class TargetedLayout:
         )
         shapely_undercut = MultiPolygon([Polygon(poly.points) for poly in polys]).buffer(2.0)
         undercuts = []
+        
         if isinstance(shapely_undercut, Polygon):
             x,y = shapely_undercut.exterior.xy
             coords = list(zip(x,y))
@@ -1093,7 +1344,7 @@ class TargetedLayout:
                 coords = list(zip(x,y))
                 undercuts.append(gdstk.Polygon(
                     coords,
-                    layer=self.footprint_spec.output_layersc['undercut'][0],
+                    layer=self.footprint_spec.output_layers['undercut'][0],
                     datatype=self.footprint_spec.output_layers['undercut'][1]))
         # undercut = Polygon(polys.points).buffer(2.0)
         cell = gdstk.Cell(cell_name)

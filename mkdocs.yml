@@ -1,0 +1,28 @@
+site_name: QEPKit Documentation
+theme:
+  name: material
+  features:
+    - navigation.tabs # Puts top-level sections in a clean top navbar
+    - navigation.expand # Auto-expands sidebar menus
+    - toc.integrate # Integrates the table of contents into the left sidebar
+
+plugins:
+  - mkdocstrings:
+      default_handler: python
+      handlers:
+        python:
+          options:
+            show_root_heading: true
+            show_source: true # Adds a "View Source" button linking to your code
+  - mkdocs-jupyter
+  - include-markdown
+
+nav:
+  - Home: index.md
+  - Tutorials:
+    - Creating Fiducial Layouts: tutorials/01_fiducial_layout.ipynb
+    - Creating Targeted Layouts: tutorials/02_targeted_layout.ipynb
+  - API Reference:
+    # - Assembler: api_reference/assembler.md
+    # - Creating Fiducial Layouts: api_reference/fiducial_layout.md
+    - GDS Utilities: api_reference/gds_utils.md

@@ -714,6 +714,8 @@ class FieldLocalizer:
         If no pre-selection dataframe is provided, create one by detecting & filtering dots in the QD image
         """
         from skimage.feature import blob_log
+        # snapshot of raw image so pixel intensity is extract correctly
+        image_raw = image.copy()
         # for good blob detection, first smooth image to remove noise
         image = gaussian(image, sigma=2)
         # then, normalize by percentile for improved contrast        
@@ -721,7 +723,7 @@ class FieldLocalizer:
         # dots = blob_log(image, min_sigma=min_sigma, max_sigma=max_sigma,num_sigma=3, threshold=threshold, overlap=overlap)
         dots = blob_dog(image, min_sigma=min_sigma, max_sigma=max_sigma, sigma_ratio=sigma_ratio, threshold=threshold, overlap=overlap)
         dots_df = pd.DataFrame(dots, columns=['y','x','r'])
-        dots_df['pixel_intensity'] = [image[int(y), int(x)] for y,x in zip(dots_df['y'], dots_df['x'])]
+        dots_df['pixel_intensity'] = [image_raw[int(y), int(x)] for y,x in zip(dots_df['y'], dots_df['x'])]
         full_intensities = dots_df['pixel_intensity'].values
         low_cut, high_cut = np.percentile(full_intensities, [np.min(brightness_range), np.max(brightness_range)])
         dots_df = self._filter_by_bounds(dots_df=dots_df, field_bounds=self.field_bounds) if self.field_bounds is not None else dots_df
@@ -734,6 +736,69 @@ class FieldLocalizer:
         self.pre_selection_df = dots_df
         return dots_df
 
+    # TESTING RL deconvolution to help resolve nearby PSFs for improved detection
+    # def _create_pre_selection_df(self, image, min_sigma=4, max_sigma=6, sigma_ratio=1.6, threshold=0.25, overlap=0.1, n_dots=10, brightness_range=(90, 99.9), min_distance=10, deconv_iters=15):
+    #     """
+    #     If no pre-selection dataframe is provided, create one by detecting & filtering dots in the QD image
+    #     """
+    #     from skimage.feature import blob_dog
+    #     from skimage.restoration import richardson_lucy  # <-- IMPORT DECONVOLUTION
+        
+    #     # Snapshot of raw image so pixel intensity is extracted correctly later
+    #     image_raw = image.copy()
+        
+    #     # --- NEW DECONVOLUTION BLOCK ---
+    #     # 1. Create an idealized Point Spread Function (PSF) kernel
+    #     # We use a kernel size of 15x15 and a width matching your expected min_sigma
+    #     kernel_size = 15
+    #     x = np.arange(-kernel_size // 2 + 1, kernel_size // 2 + 1)
+    #     xx, yy = np.meshgrid(x, x)
+    #     psf = np.exp(-(xx**2 + yy**2) / (2 * (min_sigma**2)))
+    #     psf = psf / np.sum(psf)  # Normalize so energy is conserved
+        
+    #     # 2. Convert image to [0.0, 1.0] float for the math to work properly
+    #     img_float = img_as_float(image)
+        
+    #     # 3. Apply Richardson-Lucy Deconvolution
+    #     # This sharpens overlapping PSFs into distinct, narrower peaks
+    #     image = richardson_lucy(img_float, psf, num_iter=deconv_iters)
+    #     # -------------------------------
+
+    #     # We can drop the sigma here down to 1 (or remove entirely) 
+    #     # because the RL deconvolution already processed the image, 
+    #     # but a slight blur helps smooth out any noise artifacts the RL introduced.
+    #     image = gaussian(image, sigma=1) 
+        
+    #     # Normalize by percentile for improved contrast        
+    #     image = normalize_image_by_percentile(image, lower=1, upper=99.9)
+        
+    #     # Run standard detection
+    #     dots = blob_dog(image, min_sigma=min_sigma, max_sigma=max_sigma, sigma_ratio=sigma_ratio, threshold=threshold, overlap=overlap)
+    #     dots_df = pd.DataFrame(dots, columns=['y','x','r'])
+        
+    #     # Pull the true, un-deconvolved raw intensities
+    #     dots_df['pixel_intensity'] = [image_raw[int(y), int(x)] for y,x in zip(dots_df['y'], dots_df['x'])]
+        
+    #     if dots_df.empty:
+    #         self.pre_selection_df = dots_df
+    #         return dots_df
+            
+    #     full_intensities = dots_df['pixel_intensity'].values
+    #     low_cut, high_cut = np.percentile(full_intensities, [np.min(brightness_range), np.max(brightness_range)])
+        
+    #     dots_df = self._filter_by_bounds(dots_df=dots_df, field_bounds=self.field_bounds) if self.field_bounds is not None else dots_df
+    #     dots_df = self._filter_by_proximity(dots_df=dots_df, min_dist=min_distance)
+    #     dots_df = dots_df.query('pixel_intensity >= @low_cut and pixel_intensity <= @high_cut').copy()
+        
+    #     if n_dots is not None:
+    #         dots_df = self._select_brightest_N_dots(dots_df=dots_df, n=n_dots).reset_index(drop=True)
+            
+    #     dots_df = dots_df.sort_values('pixel_intensity', ascending=False).reset_index(drop=True)
+    #     dots_df['dotid'] = dots_df.index    
+        
+    #     self.pre_selection_df = dots_df
+    #     return dots_df
+
     def _filter_by_bounds(self, dots_df, field_bounds):
         """
         Removes dots outside the specified field bounds [(xmin, xmax), (ymin, ymax)].
@@ -741,15 +806,37 @@ class FieldLocalizer:
         (xmin, xmax), (ymin, ymax) = field_bounds
         return dots_df[(dots_df['x']>=xmin) & (dots_df['x']<=xmax) & (dots_df['y']>=ymin) & (dots_df['y']<=ymax)].copy()
 
-    def _filter_by_proximity(self, dots_df, min_dist=10):
+    # def _filter_by_proximity(self, dots_df, min_dist=10):
+    #     coords = dots_df[['y', 'x']].values
+    #     tree = cKDTree(coords)
+    #     # Query neighbors within min_dist
+    #     neighbors = tree.query_ball_tree(tree, r=min_dist)
+    #     # A dot is isolated if the only neighbor is itself
+    #     isolated_mask = [len(n) == 1 for n in neighbors]
+    #     return dots_df[isolated_mask].copy()
+
+    # TESTING a new version of proximity filter
+    def _filter_by_proximity(self, dots_df, min_dist=2):
+        """
+        Removes identical duplicate detections (non-maximum suppression).
+        Keeps the brightest dot if multiple are found within min_dist.
+        """
+        if dots_df.empty:
+            return dots_df
+            
+        # Ensure it is sorted by intensity descending so the first one we see is the brightest
+        dots_df = dots_df.sort_values('pixel_intensity', ascending=False).reset_index(drop=True)
         coords = dots_df[['y', 'x']].values
         tree = cKDTree(coords)
-        # Query neighbors within min_dist
-        neighbors = tree.query_ball_tree(tree, r=min_dist)
-        # A dot is isolated if the only neighbor is itself
-        isolated_mask = [len(n) == 1 for n in neighbors]
-        return dots_df[isolated_mask].copy()
-
+        
+        pairs = tree.query_pairs(r=min_dist)
+        
+        indices_to_drop = set()
+        for i, j in pairs:
+            # Drop the higher index (which is the dimmer dot because we sorted)
+            indices_to_drop.add(max(i, j))
+            
+        return dots_df.drop(index=list(indices_to_drop)).copy()
 
     def _select_brightest_N_dots(self, dots_df, n=10):
         return dots_df.nlargest(n, 'pixel_intensity').copy()

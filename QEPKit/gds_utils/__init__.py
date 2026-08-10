@@ -1,4 +1,5 @@
 from .targeted_layout import TargetedLayout
+from .fiducial_layout import FiducialLayout
 from .assignment import (
     assign_devices_custom,
     assign_devices_randomly,
@@ -11,6 +12,14 @@ from .configs import (
     LibrarySpec,
     LabelSpec,
     AssignmentSpec,
+    # BaseMarkerSpec,
+    # DotArrayMarkerSpec,
+    # CrossMarkerSpec,
+    # SquareMarkerSpec,
+    # LevelSpec,
+    # GlobalPattern,
+    # LayoutSpec,
+    # MarkerType
 )
 
 from .utils import cell_area
@@ -19,6 +28,7 @@ from .text import text_to_polygons, load_fonts, get_cell_scale, get_font_scale
 __all__ = [
     # GDS layout assembler
     "TargetedLayout",
+    "FiducialLayout",
 
     # device assignemnts
     "assign_devices_custom",

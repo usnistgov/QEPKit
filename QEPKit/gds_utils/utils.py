@@ -10,3 +10,4 @@ def cell_area(cell: gdstk.Cell) -> float:
     width = xmax - xmin
     height = ymax - ymin
     return width * height
+

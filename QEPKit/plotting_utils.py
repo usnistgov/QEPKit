@@ -139,7 +139,7 @@ def heatmap_arrays_from_df(
     return x_vals, values, counts
 
 
-def plot_series_heatmap(X, Y, Z, ax = None, cmap:str = 'viridis'):
+def plot_series_heatmap(X, Y, Z, ax = None, cmap:str = 'viridis', rasterized=True):
     """
     Generic plotter for a spectral series
     Returns (Figure, Axis, X, Y, counts). Formatting is done downstream.
@@ -162,7 +162,7 @@ def plot_series_heatmap(X, Y, Z, ax = None, cmap:str = 'viridis'):
     X = np.sort(Xs)
     Y = np.sort(Ys)
     # X, Y = np.meshgrid(X_sorted, Y_sorted)
-    c = ax.pcolormesh(X, Y, Z, shading='nearest', cmap=cmap, vmin=np.min(Z), vmax=np.max(Z), rasterized=True)
+    c = ax.pcolormesh(X, Y, Zs, shading='nearest', cmap=cmap, vmin=np.min(Z), vmax=np.max(Z), rasterized=True)
     return fig, ax
 
 

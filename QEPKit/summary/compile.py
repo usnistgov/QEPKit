@@ -119,7 +119,6 @@ def compile_field_results(field_paths, file_pattern:str='field_results.csv', max
     df = pd.concat(data, ignore_index=True)
     return df
 
-
 def compile_emitter_results(paths, file_pattern:str='emitter_results.csv', max_workers:int=8):
     """ Compile emitter_results.csv from all given paths into single df """
     files = []
@@ -172,6 +171,7 @@ def calculate_classification_metrics(
     sigma=0.5
     eps=1e-12
     n_theta = 50
+
     def compute_grad_iou_features(path, base_dir):
         # load raw power series data
         data_df = load_power_series_data(path=path)
@@ -183,15 +183,30 @@ def calculate_classification_metrics(
 
         # try a wvl window restriction around target X0 peak (if possible):
         windowed = False
-        try:
-            dot_df = stats_df[stats_df.path == path]
-            x_wvl = dot_df.x_wvl.values[0]
-            if ~np.isnan(x_wvl):
-                # print('here')
-                data_df = data_df[(data_df.lbd > x_wvl-5) & (data_df.lbd < x_wvl+5)]
+        # try:
+        #     # is there a more robust way to grab this?
+        #     dot_df = stats_df[str(stats_df.path) == str(path)]
+        #     x_wvl = dot_df.x_wvl.values[0]
+        #     if ~np.isnan(x_wvl):
+        #         # print('here')
+        #         data_df = data_df[(data_df.lbd > x_wvl-5) & (data_df.lbd < x_wvl+5)]
+        #         windowed = True
+        # except:
+        #     pass
+
+        ######### TESTING #########
+        # try a wvl window restriction around target X0 peak (if possible):
+        windowed = False
+        # Safely handle column naming
+        path_col = 'raw_data_path' if 'raw_data_path' in stats_df.columns else 'path'
+        # CORRECT PANDAS STRING COMPARISON
+        dot_df = stats_df[stats_df[path_col].astype(str) == str(path)]
+        if not dot_df.empty:
+            x_wvl = dot_df['x_wvl'].values[0]
+            if pd.notna(x_wvl):  # Safer than ~np.isnan()
+                data_df = data_df[(data_df.lbd > x_wvl - 5) & (data_df.lbd < x_wvl + 5)]
                 windowed = True
-        except:
-            pass
+        ###########################
 
         power_axis = np.sort(data_df.power.unique())
         wavelength_axis = data_df[data_df.power == power_axis[0]].lbd.values
@@ -407,8 +422,9 @@ def calculate_navigation_confidence(
     return result_df
 
 
-# # TODO update this for generic "compile_navigation_results" from the new pyQD output
+# # # TODO update this for generic "compile_navigation_results" from the new pyQD output
 def compile_timing_results(
+    # DEPRECATED
     field_paths: List[Path],
     file_pattern: str = "*time_dict*.pkl",
     max_workers: int = 8
@@ -421,7 +437,6 @@ def compile_timing_results(
         return pd.DataFrame()
     data = parallel_loader(files, loader_fn=load_file, max_workers=max_workers)
     return data
-
 
 def compile_localization_results(
     field_paths: List[Path],
@@ -667,9 +682,10 @@ def create_spectra_gallery(
             'power_series_LED.png',
             'saturation_LED.png',
             'saturation_curve_LED.png',
-            # 'polarization_series_laser.png',
-            # 'fss_curve_laser.png',
-            'voltage_series_laser.png'
+            'polarization_series_laser.png',
+            'fss_laser.png',
+            'fss_curve_laser.png',
+            'voltage_series_laser.png',
             'stark_tuning_laser.png'
         ]
         for img in sorted(dot_dir.iterdir(), key=lambda x: image_order.index(x.name) if x.name in image_order else 999):
