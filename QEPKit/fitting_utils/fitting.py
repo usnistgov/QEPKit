@@ -3,8 +3,8 @@ from lmfit.model import ModelResult
 from numpy.typing import ArrayLike, NDArray
 from typing import Dict, Tuple, Optional, Union
 from .models import make_model
-# import logging
-# logger = logging.getLogger('QEPKit')
+
+
 def build_param_dict(model, x=None, y=None, z=None, user_pdict=None):
     """
     Param dict with default values
@@ -51,32 +51,62 @@ def build_param_dict(model, x=None, y=None, z=None, user_pdict=None):
                 param_dict['shift'] = (0, -np.pi, np.pi)
             
             elif 'saturation' in model_spec:
-                param_dict['I0'] = (np.max(y), 0, 10*np.max(y))
-                param_dict['Psat'] = (x[np.argmax(y*0.5)], 0.05, np.max(x))
-                param_dict['P0'] = (x[1], -1e-1, np.max(x)/2) # previously max(x)/2
+                # find x where y is closest to 50% of max
+                half_max_idx = np.argmin(np.abs(y - np.max(y) * 0.5))
+                p_sat_guess = max(x[half_max_idx], 0.1)  # Prevent exactly 0
+                
+                param_dict['I0'] = (np.max(y), 0, 10 * np.max(y))
+                param_dict['Psat'] = (p_sat_guess, 0.05, np.max(x))
+                param_dict['P0'] = (x[1], -1e-1, np.max(x) / 2)
+                
                 if 'quenched' in model_spec:
-                    param_dict['r'] = (10, 1e-3, 1e3)    # previously 1e2
+                    # FIX 2: Dynamically estimate r
+                    y_max = np.max(y)
+                    y_end = y[-1]
+                    
+                    # Does the curve actually dip at high powers?
+                    if y_end < 0.9 * y_max:
+                        # It looks quenched. 
+                        # Since P_peak = P_sat * ln(1+r), we know r = exp(P_peak / P_sat) - 1
+                        p_peak_guess = x[np.argmax(y)]
+                        r_guess = np.exp(p_peak_guess / p_sat_guess) - 1
+                        r_guess = np.clip(r_guess, 1, 500) # Keep within bounds
+                    else:
+                        # Not quenched. Give it a very high r so it acts like normal saturation
+                        r_guess = 500 
+                        
+                    param_dict['r'] = (r_guess, 1e-3, 1e4) # Increased upper bound slightly
 
             elif model_spec == 'power_law':
-                param_dict['I0'] = (np.max(y), 0, 10*np.max(y))
-                param_dict['alpha'] = (1.5, 0.5, 2.1)
-                param_dict['P0'] = (x[1], -1e-1, 1e-1)
+                param_dict['I0'] = (np.max(y), 0, 3*np.max(y)) #(np.max(y), 0, 10*np.max(y))
+                param_dict['alpha'] = (1, 0.7, 3.1) #(1.5, 0.5, 2.1)
+                param_dict['P0'] = (x[1], 1e-4, 1) #(x[1], -1e-1, 1e-1)
+
+            elif model_spec == 'linearized_power_law':
+                param_dict['logI0'] = (np.median(y), np.min(y) - 10, np.max(y) + 10) #(np.max(y), 0, 10*np.max(y))
+                param_dict['alpha'] = (1.5, 0.5, 10) #(1.5, 0.5, 2.1)
+                param_dict['P0'] = (0, 0.0001, 10) #(x[1], -1e-1, 1e-1)
 
             elif model_spec == 'proportional':
                 param_dict['I0'] = (np.min(y), 1e-6, np.max(y))
                 param_dict['alpha'] = (1, 0.1, 3)
-            # elif model_spec == 'linearized_power_law':
-            #     param_dict['I0'] = (np.max(y), 0, 10*np.max(y))
-            #     param_dict['alpha'] = (1.5, 0.4, 2.8)
-            #     param_dict['P0'] = (x[1], -2e-1, 2e-1)
 
             elif 'gaussian2d' in model_spec:
                 pass
 
             elif model_spec == 'quadratic':
-                param_dict['a'] = (0.5, 1e-4, 10)
-                param_dict['b'] = (-0.5, -10, 10)
-                param_dict['c'] = (0.5, -10, 10)
+                # Dynamically scale bounds based on the data range
+                y_span = max(np.abs(np.max(y) - np.min(y)), 1e-6)
+                x_span = max(np.abs(np.max(x) - np.min(x)), 1e-6)
+
+                a_scale = y_span / (x_span**2)
+                b_scale = y_span / x_span
+                c_scale = np.max(np.abs(y)) + 1e-6
+
+                # Guesses: assume a downward parabola (Stark shift) starting near 0
+                param_dict['a'] = (-a_scale, -1000 * a_scale, 1000 * a_scale)
+                param_dict['b'] = (0.0, -1000 * b_scale, 1000 * b_scale)
+                param_dict['c'] = (0.0, -10 * c_scale, 10 * c_scale)
 
     return param_dict
 

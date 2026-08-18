@@ -1,7 +1,8 @@
 import numpy as np
 import pandas as pd
 from pathlib import Path
-from matplotlib import cm
+# from matplotlib import cm
+import matplotlib as mpl
 from matplotlib.figure import Figure
 from matplotlib.axes import Axes
 
@@ -58,6 +59,9 @@ def plot_power_series(
     annotate = True,
     normalization = 'global',
     units: Literal['nm', 'eV'] = 'nm',
+    xscale = 'linear',
+    yscale = 'log'
+    # rasterized = True
 ) -> Tuple[Figure, Axes]:
     try:
         X, powers, counts = heatmap_arrays_from_df(data_df, x_col='lbd', y_col='power', z_col='counts', normalization=normalization, units=units)
@@ -71,6 +75,7 @@ def plot_power_series(
         Z = counts,
         ax = ax,
         cmap = cmap,
+        # rasterized = rasterized
     )
     
     # skip formatting if no plot
@@ -90,7 +95,8 @@ def plot_power_series(
                 # return fig, ax
                 peak_wvls = [df.peak1_center.values.mean() for _, df in fit_results_df.groupby('detected_peak')]
                 peak_centers = peak_wvls if units=='nm' else wavelength_to_energy(peak_wvls)
-                peak_cmap = cm.get_cmap('cool')
+                peak_cmap = mpl.colormaps['cool']
+                # peak_cmap = cm.get_cmap('cool')
                 peak_colors = peak_cmap(np.linspace(0, 1.0, len(peak_centers)))
                 if annotate:
                     for j, peak_center in enumerate(peak_centers):
@@ -99,14 +105,15 @@ def plot_power_series(
                         ax2.plot(X[peak_idx], peak_cts/np.max(counts[idx]), c=peak_colors[j], ls='none', marker='x')
     if cbar:
         fig, cbar = add_continuous_colorbar(fig, cmap=cmap, vmin=np.min(counts), vmax=np.max(counts), location='right')
-        cbar.set_label('Normalized Counts', fontsize=DEFAULT_FONTS['labels'])
+        cbar.set_label('Normalized counts', fontsize=DEFAULT_FONTS['labels'])
         cbar.ax.tick_params(labelsize=DEFAULT_FONTS['yticks'])
 
     # final axis formatting
     xlabel = 'Wavelength (nm)' if units=='nm' else 'Energy (eV)'
     ax.set_xlabel(xlabel, fontsize=DEFAULT_FONTS['labels'])
-    ax.set_ylabel(r'Power ($\mathrm{\mu W}$)', fontsize=DEFAULT_FONTS['labels'])
-    ax.set_yscale('log')
+    ax.set_ylabel(r'Pump power ($\mathrm{\mu W}$)', fontsize=DEFAULT_FONTS['labels'])
+    ax.set_yscale(yscale)
+    ax.set_xscale(xscale)
     # ax.set_ylim(np.min(powers), np.max(powers))
     ax.tick_params(axis='both', labelsize=DEFAULT_FONTS['xticks'])
     return (fig, ax)
@@ -130,6 +137,10 @@ def analyze_power_series(
     # load data
     data_df = load_power_series_data(path=path, pump=pump, rename_map=rename_map)
 
+    # --- Sort raw data for clean heatmap generation ---
+    if 'power' in data_df.columns and 'lbd' in data_df.columns:
+        data_df = data_df.sort_values(['power', 'lbd']).reset_index(drop=True)
+
     # fit peaks
     fits_df = fit_power_series_peaks(
         df = data_df,
@@ -137,6 +148,12 @@ def analyze_power_series(
     )
     # add metadata (dot_id, field, grid, dataset) to the dataframe for downstream analysis
     fits_df  = add_metadata_to_df(fits_df, path=path, base_dir=base_dir)
+
+    # Sort fit results so the saved Parquet/CSV file is ordered ---
+    if 'power' in fits_df.columns:
+        # If multiple peaks are fit, sort by peak first, then power
+        sort_cols = ['detected_peak', 'power'] if 'detected_peak' in fits_df.columns else ['power']
+        fits_df = fits_df.sort_values(sort_cols).reset_index(drop=True)
 
     # optionally plot
     if make_plot:

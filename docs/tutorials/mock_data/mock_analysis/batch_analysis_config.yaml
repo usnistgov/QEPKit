@@ -1,0 +1,250 @@
+# batch_analysis_config.yaml
+
+# where the parent data directory lives relative to this YAML file (typically this is data_dir/analysis_dir/config.yaml, so .. yields data_dir)
+data_dir: "../"
+path_filters:
+  dataset: ['mock_quadrant']
+  grid: null #['grid3']
+  field: null
+  dot: null
+
+# Default parameters for each analysis type
+defaults:
+  power_series:
+    pump: laser
+    fit_kwargs:
+      roi_size: 30
+      n_peaks: 5
+      model_spec: gaussian+constant
+      detect_kwargs:
+        detect_mode: cluster
+        cluster_eps: 0.05
+        min_samples: 4
+        wvl_bounds: [790, 805]
+        find_peaks_kwargs:
+          height: [520, 10000]
+          width: [1, 100]
+          distance: 5
+          prominence: 7
+
+    plot_kwargs:
+      normalization: global
+      cmap: inferno
+      units: nm
+      slice_power: 5
+      slice_alpha: 0.5
+
+  saturation:
+    fit_kwargs:
+      model_spec: quenched_saturation
+      peaks: null
+      weighting: none
+    plot_kwargs:
+      peaks: null
+    pump: laser
+
+  localization:
+    localizer_kwargs:
+      config:
+        detection_thresh: 0.4
+        min_peak_distance: 10
+        fid_dbscan_eps: 50
+        fid_dbscan_min_samples: 5
+        fid_exclude_border: 100
+        fid_sort_thresh: 10
+        disk_radius: 10
+        smoothing_sigma: 2
+        max_fit_sigma: 7
+        min_fit_sigma: 2
+        model_spec: gaussian2d
+        ideal_fid_pitch: 2.5
+        ideal_fid_jump: 50
+        qd_roi_size: 20
+        fid_roi_size: 20
+      # relative to base_dir (the data folder)        
+      calib_path: calibration_models/calib_poly9.pkl
+      mode: fiducial
+      image_transform:
+        rotation_deg: 180
+        flip_x: True
+        flip_y: False
+    overlay_kwargs:
+      fid_cmap: gray
+      qd_cmap: hot
+      qd_norm: [50, 99.85]
+      fid_norm: [95, 99.7]
+    annotate_kwargs:
+      qd_color: cyan
+      pseudo_color: white
+      show_number: True
+      alpha: 0.6
+      lw: 1
+
+  polarization_series:
+    pump: laser
+    fit_kwargs:
+      n_peaks: 3
+      model_spec: gaussian+constant
+      roi_size: 30
+      detect_kwargs:
+        detect_mode: cluster
+        min_samples: 3
+        cluster_eps: 0.05
+        wvl_bounds: [790, 820]
+        find_peaks_kwargs:
+          height: [520, 10000]
+          prominence: 10
+    plot_kwargs:
+      cmap: inferno
+      slice_angle: null
+      normalization: slice
+      units: nm
+      annotate: true
+      cbar: true
+
+  fss:
+    pump: laser
+    fit_kwargs:
+      model_spec: sine+linear
+      peaks: [1]
+      weighting: inverse-variance
+    plot_kwargs:
+      peaks: [1]
+      units: ueV
+      remove_baseline: true
+
+  voltage_series:
+    pump: laser
+    make_plot: true
+    plot_kwargs:
+      cmap: inferno
+      slice_voltage: 1.4
+      normalization: global
+      units: nm
+    fit_kwargs:
+      n_peaks: 10
+      model_spec: voigt+constant
+      roi_size: 20
+      detect_kwargs:
+        wvl_bounds: [920, 980]
+        detect_mode: tracking
+        find_peaks_kwargs:
+          height: [520, 10000]
+          prominence: 20
+          distance: 10
+      
+  stark_tuning:
+    pump: 'laser'
+    make_plot: true
+    fit_kwargs:
+      model_spec: quadratic
+      peaks: null
+      weighting: 'inverse-variance'
+    plot_kwargs:
+      units: meV
+      peaks: null
+
+
+
+# Path-specific overrides
+# e.g., maybe one quadrant\grid needs tweaked parameters (bulk vs fiducial localization, peak detection\models, different wavelength range, etc...)
+overrides:
+  - match:
+      grid: ["grid2"]
+    analysis:
+      power_series:
+        fit_kwargs:
+          detect_kwargs:
+            detect_mode: cluster
+            min_samples: 3
+            cluster_eps: 0.05
+            wvl_bounds: [765, 775]
+            find_peaks_kwargs:
+              height: [520, 10000]
+              prominence: 30
+      polarization_series:
+        fit_kwargs:
+          detect_kwargs:
+            detect_mode: cluster
+            min_samples: 3
+            cluster_eps: 0.05
+            wvl_bounds: [765, 775]
+            find_peaks_kwargs:
+              height: [520, 10000]
+              prominence: 30
+      localization:
+        localizer_kwargs:
+          config:
+            detection_thresh: 0.2
+            min_peak_distance: 10
+            fid_dbscan_eps: 50
+            fid_dbscan_min_samples: 5
+            fid_exclude_border: 50
+            fid_sort_thresh: 20
+            disk_radius: 10
+            smoothing_sigma: 2
+            max_fit_sigma: 7
+            min_fit_sigma: 2
+          # relative to base_dir (the data folder)        
+          calib_path: null
+          mode: fiducial
+          image_transform:
+            rotation_deg: 0
+            flip_x: False
+            flip_y: False
+
+  # override grid 3 with correct parameters
+  - match:
+      grid: ["grid3"]
+    analysis:
+      localization:
+        localizer_kwargs:
+          config:
+            detection_thresh: 0.4
+            min_peak_distance: 10
+            fid_dbscan_eps: 50
+            fid_dbscan_min_samples: 5
+            fid_exclude_border: 50
+            fid_sort_thresh: 10
+            disk_radius: 10
+            smoothing_sigma: 2
+            max_fit_sigma: 7
+            min_fit_sigma: 2
+          # relative to base_dir (the data folder)        
+          calib_path: null
+          mode: fiducial
+          image_transform:
+            rotation_deg: -90
+            flip_x: True
+            flip_y: False
+#   - match:
+#       dataset: ["dataset2"]
+#     analysis:
+#       localization:
+#         localizer_kwargs:
+#           mode: bulk
+
+#   - match:
+#       dataset: ["dataset3"]
+#     analysis:
+#       localization:
+#         localizer_kwargs:
+#           mode: fiducial
+#           calib_path: Z:\Projects\QD_positioning\Data\20250828_VB1539_LocalizationTest\_analysis_WGE\calibration_models\q1_g1_array1_poly7.pkl
+
+  # Some test data with raw images that need transformed before localization
+  # have more lorentzian peak shape, so voigt fits over gaussian
+  # - match:
+  #     dataset: ['dataset4']
+  #   analysis:
+  #     power_series:
+  #       fit_kwargs:
+  #         model_spec: 'voigt+constant'
+  #     localization:
+  #       localizer_kwargs:
+  #         mode: pseudo
+  #         calib_path: Z:\Projects\QD_positioning\Data\20250828_VB1539_LocalizationTest\_analysis_WGE\calibration_models\q1_g1_array1_poly7.pkl
+  #         image_transform:
+  #           rotation_deg: 180
+  #           flip_x: true
+  #           flip_y: false

@@ -12,7 +12,8 @@ from .utils import (
     delta_method_lmfit,
     fit_series_peaks,
     fit_series_analysis,
-    add_metadata_to_df
+    add_metadata_to_df,
+    fit_result_to_dict
 )
 
 from .fitting import fit_model, eval_model, make_params_from_dict, build_param_dict
@@ -35,5 +36,6 @@ __all__ = [
     "fit_series_peaks",
     "fit_series_analysis",
     "add_metadata_to_df",
+    "fit_result_to_dict"
 ]
 

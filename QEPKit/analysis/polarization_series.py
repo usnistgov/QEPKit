@@ -7,7 +7,8 @@ import pandas as pd
 from pathlib import Path
 from typing import Optional, Union, Tuple
 
-from matplotlib import cm
+# from matplotlib import cm
+import matplotlib as mpl
 from matplotlib.figure import Figure
 from matplotlib.axes import Axes
 from mpl_toolkits.axes_grid1.inset_locator import inset_axes#,mark_inset
@@ -86,11 +87,11 @@ def plot_polarization_series(
     # ax.xaxis.set_major_locator(plt.MaxNLocator(7))
     if cbar:
         fig, cbar = add_continuous_colorbar(fig, cmap=cmap, vmin=0, vmax=1, location='right')
-        cbar.set_label('Normalized Counts', fontsize=DEFAULT_FONTS['labels'])
+        cbar.set_label('Normalized counts', fontsize=DEFAULT_FONTS['labels'])
         cbar.ax.tick_params(labelsize=DEFAULT_FONTS['yticks'])
     xlabel = "Wavelength (nm)" if units=='nm' else 'Energy (eV)'
     ax.set_xlabel(xlabel, fontsize=DEFAULT_FONTS['labels'])
-    ax.set_ylabel(r'HWP Angle (deg)', fontsize=DEFAULT_FONTS['labels'])
+    ax.set_ylabel(r'HWP angle (deg)', fontsize=DEFAULT_FONTS['labels'])
     ax.set_ylim(np.min(angles), np.max(angles))
     ax.tick_params(axis='both', labelsize=DEFAULT_FONTS['xticks'])
     # optional slice overlay at specific angle
@@ -113,7 +114,8 @@ def plot_polarization_series(
             peak_wvls = [df.peak1_center.values.mean() for _, df in fit_results_df.groupby('detected_peak')]
             peak_centers = peak_wvls if units=='nm' else wavelength_to_energy(peak_wvls)
             if annotate:
-                peak_cmap = cm.get_cmap('cool')
+                # peak_cmap = cm.get_cmap('cool')
+                peak_cmap = mpl.colormaps['cool']
                 peak_colors = peak_cmap(np.linspace(0, 1.0, len(peak_centers)))
                 for j, peak_center in enumerate(peak_centers):
                     peak_idx = np.argmin(np.abs(X-peak_center))

@@ -1,0 +1,2 @@
+,field,bpf,converged,iterations,stage_x,stage_y,stage_z,nav_time,imaging_time,emitter_selection_time,measurement_time,save_dir
+0,A1,950nm,True,5,3825.8160000000003,1548.32,3906.85,26.05512999999337,2.418963500065729,1.1546111999778077,1092.3426152000902,z:\Projects\NRL\20260212_QDLocalization\quadrant3\gridX\A1\950nm

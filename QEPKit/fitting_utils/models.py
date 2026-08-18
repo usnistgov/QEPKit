@@ -44,15 +44,21 @@ def proportional(x, alpha, I0):
     # x = np.log10(x)
     return alpha*Peff*I0
 
-# def linearized_power_law(x, I0=1, alpha=1, P0=0.01):
-#     """ Power-law model for saturation data """
-#     Peff = np.log10(np.clip(x - P0, 1e-12, None))
-#     # x = np.log10(x)
-#     return alpha*np.log10(I0*Peff)
+def linearized_power_law(x, logI0, alpha, P0):
+    """
+    Returns log10(I) as a function of the linear power x.
+    """
+    Peff = np.clip(x - P0, 1e-12, None)
+    return logI0 + alpha * np.log10(Peff)
 
 def quadratic_model(x, a=1, b=1, c=1):
-    """ A quadratic to model DC stark tuning """
+    """ A generic quadratic """
     return a*x**2 + b*x + c
+
+# opting to keep this out because we are fitting Energy vs voltage, not energy vs E-field
+# def stark_model(x, beta=1.0, p=0.0, E0=0.0):
+#     """ QCSE Model: dE = -pF + beta*F^2 """
+#     return beta * x**2 - p * x + E0
 
 # def quenched_saturation_model(x, I0=1, P0=1, Pq=1, Psq=1):
     # P0 = 10**log_P0
@@ -98,9 +104,11 @@ MODELS = {
     'saturation': Model(saturation_model, independent_vars=['x']),
     'quenched_saturation': Model(quenched_saturation_model, independent_vars=['x']),
     'power_law': Model(power_law, independent_vars=['x']),
-    # 'linearized_power_law': Model(linearized_power_law, independent_vars=['x']),
+    'linearized_power_law': Model(linearized_power_law, independent_vars=['x']),
     'proportional': Model(proportional, independent_vars=['x']),
-    'quadratic': Model(quadratic_model, independent_vars=['x'])
+    'quadratic': Model(quadratic_model, independent_vars=['x']),
+
+    # 'stark_model': Model(stark_model, independent_vars=['x'])
 }
 
 

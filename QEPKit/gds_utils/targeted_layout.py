@@ -221,7 +221,7 @@ class TargetedLayout:
     #     return self.compatibility_df.at[emitter_idx, device_type]
 
     @classmethod
-    def from_snapshot(cls, snapshot_df: pd.DataFrame, base_layout: "TargetedLayout"):
+    def from_snapshot(cls, snapshot_df: pd.DataFrame, base_layout: "TargetedLayout") -> "TargetedLayout":
         """Creates a new TargetedLayout instance from a specific dataframe state snapshot.
 
         This is useful for reverting to or inspecting a specific state in the assignment history.
@@ -540,7 +540,7 @@ class TargetedLayout:
             self.logger.info(f"  - Dropped {dropped} devices: Device-to-device spatial conflict ({rule.upper()}).")
     
 
-    def plot_assignment_hist(self, nbins=30, ax=None):
+    def plot_assignment_hist(self, nbins=30, ax=None) -> tuple:
         """Plots a stacked histogram of assigned device wavelengths overlaid on the total available emitters.
 
         Args:
@@ -583,7 +583,7 @@ class TargetedLayout:
             ax.legend(loc='lower left', bbox_to_anchor=(0, 1))
         return fig, ax
     
-    def plot_device_count(self, ax=None, color='b', alpha=1, label=""):
+    def plot_device_count(self, ax=None, color='b', alpha=1, label="") -> tuple:
         """Plots a bar chart detailing the total count of each successfully assigned device type.
 
         Args:
@@ -616,7 +616,7 @@ class TargetedLayout:
         field = None,
         grid = None,
         quadrant = None,
-    ):
+    ) -> tuple:
         """Visualizes the spatial overlap graph of devices and fiducial markers.
 
         Draws device polygons and bounding boxes. Highlights conflicting devices (red) vs independent 

@@ -133,8 +133,8 @@ def plot_fss_curve(
     )
     if fig is not None:
         unit_label = r'$\mu eV$' if units=='ueV' else 'meV' if units=='meV' else 'eV' if units=='eV' else 'nm' if units=='nm' else "pm" if units=='pm' else ''
-        ylabel = f'Peak Shift ({unit_label})'
-        ax.set_xlabel(r'Polarization Angle (Deg)', fontsize=DEFAULT_FONTS['labels'])
+        ylabel = f'Peak shift ({unit_label})'
+        ax.set_xlabel(r'Polarization angle (Deg)', fontsize=DEFAULT_FONTS['labels'])
         ax.set_ylabel(ylabel, fontsize=DEFAULT_FONTS['labels'])
         ax.tick_params(axis='both', labelsize=DEFAULT_FONTS['xticks'])
         ax.set_xlim(np.min(data_df['polarization_angle']), np.max(data_df['polarization_angle']))
@@ -179,7 +179,7 @@ def analyze_fss(
         # add metadata from data_df
         fits_df['relative_path'] = row.relative_path
         fits_df['dot_id'] = row.dot_id
-        fits_df['bpf'] = row.bpf
+        fits_df['image_filter'] = row.image_filter
         fits_df['field'] = row.field
         fits_df['grid'] = row.grid
         fits_df['dataset'] = row.dataset

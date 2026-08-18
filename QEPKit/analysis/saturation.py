@@ -56,8 +56,42 @@ def fit_saturation_data(
         # if regular saturation or power-law, ignore any quenched datapoints
         elif model_spec == 'power_law':
             # only take first N datapoints?
-            n = 12
-            df_group = df_group.iloc[0:n]
+            # n = 10
+            # df_group = df_group.iloc[0:n]
+
+            areas = df_group['peak1_area'].values
+            imax = np.argmax(areas)
+
+            df_group = df_group.iloc[:imax + 1].copy()
+
+            # If there are more than 6 points, drop the first 2
+            if len(df_group) > 6:
+                df_group = df_group.iloc[2:].copy()
+            elif len(df_group) > 8:
+                df_group = df_group.iloc[3:].copy()
+
+            # Make sure at least 4 points remain
+            if len(df_group) < 4:
+                df_group = df_group.iloc[:4]
+
+        elif model_spec == 'linearized_power_law':
+            areas = df_group['peak1_area'].values
+            imax = np.argmax(areas)
+
+            # Cut off data past maximum intensity (saturation peak)
+            df_group = df_group.iloc[:imax + 1].copy()
+
+            # Fixed logic: Check for larger dataset lengths FIRST
+            # df_group.iloc[2:] drops 2 points (indices 0, 1), not 3
+            if len(df_group) > 8:
+                df_group = df_group.iloc[2:].copy()
+            elif len(df_group) > 6:
+                df_group = df_group.iloc[1:].copy()
+
+            # Ensure at least 3 points remain for a 3-parameter fit
+            if len(df_group) < 3:
+                df_group = df_group.iloc[:3].copy()
+
         elif model_spec=='saturation':
             areas = df_group['peak1_area'].values
             powers = df_group['power'].values
@@ -96,6 +130,8 @@ def plot_saturation_curve(
     capsize = 2,
     alpha = 1,
     cmap = 'cool',
+    xscale = 'linear',
+    yscale = 'linear'
 ):
     fig, ax = plot_series_analysis(
         peak_fits_df = data_df,
@@ -111,6 +147,8 @@ def plot_saturation_curve(
         cmap = cmap
     )
     if ax is not None:
+        ax.set_xscale(xscale)  # Apply the scales
+        ax.set_yscale(yscale)
         ax.set_xlabel(r'Pump power ($\mathrm{\mu W}$)', fontsize=DEFAULT_FONTS['labels'])
         ax.set_ylabel("Integrated PL intensity (a.u.)", fontsize=DEFAULT_FONTS['labels'])
         ax.tick_params(axis='both', labelsize=DEFAULT_FONTS['xticks'])
@@ -131,6 +169,10 @@ def analyze_saturation(
     """
     if data_df is None:
         data_df = load_saturation_data(path=path, pump=pump)
+
+    # Ensure data is strictly sorted by power for both fitting and plotting routines
+    if 'power' in data_df.columns:
+        data_df = data_df.sort_values('power').reset_index(drop=True)
     
     fits_df = fit_saturation_data(
         df = data_df,
@@ -152,7 +194,7 @@ def analyze_saturation(
         # add metadata from data_df
         fits_df['relative_path'] = row.relative_path
         fits_df['dot_id'] = row.dot_id
-        fits_df['bpf'] = row.bpf
+        fits_df['image_filter'] = row.image_filter
         fits_df['field'] = row.field
         fits_df['grid'] = row.grid
         fits_df['dataset'] = row.dataset

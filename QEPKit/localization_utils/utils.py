@@ -6,17 +6,34 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class ImageFlipper:
-    """
-    Handles converting raw->"upright" image transforms before field localization
+    """Handles converting raw images and coordinates to an "upright" orientation before field localization.
+    
+    Transformations are strictly applied in the following order:
+    1. Counter-clockwise rotation (0, 90, 180, or 270 degrees)
+    2. Horizontal flip (left-right)
+    3. Vertical flip (up-down)
+    
+    Attributes:
+        rotation_deg (Literal[0, 90, 180, 270]): Counter-clockwise rotation to apply in degrees. Defaults to 0.
+        flip_x (bool): If True, applies a horizontal (left-right) flip. Defaults to False.
+        flip_y (bool): If True, applies a vertical (up-down) flip. Defaults to False.
     """
     rotation_deg: Literal[0,90,180,270] = 0
     flip_x: bool = False
     flip_y: bool = False
 
-    def apply(self, image:np.ndarray) -> np.ndarray:
+    def apply(self, image: np.ndarray) -> np.ndarray:
+        """Applies the configured rotation and flips to an image array.
+        
+        Args:
+            image (np.ndarray): The input raw image array.
+            
+        Returns:
+            np.ndarray: The transformed image array.
+        """
         out = image
         if self.rotation_deg:
-            k = (self.rotation_deg//90)%4
+            k = (self.rotation_deg // 90) % 4
             out = np.rot90(out, k=k)
         if self.flip_x:
             out = np.fliplr(out)
@@ -24,15 +41,23 @@ class ImageFlipper:
             out = np.flipud(out)
         return out
 
-    def apply_coords(self, coords: np.ndarray, image_shape) -> np.ndarray:
-        """
-        Apply the same transform to (x, y) coordinates.
-        coords: (N, 2) array of (x, y)
-        image_shape: shape of the *original* image (H, W)
+    def apply_coords(self, coords: np.ndarray, image_shape: tuple) -> np.ndarray:
+        """Applies the equivalent spatial transformation to a set of (x, y) coordinates.
+        
+        This maps bounding boxes, localizations, or pre-selected dot coordinates 
+        from the raw image space directly into the upright image space.
+        
+        Args:
+            coords (np.ndarray): An (N, 2) array of (x, y) coordinates.
+            image_shape (tuple): The shape of the *original* image as (Height, Width, ...).
+            
+        Returns:
+            np.ndarray: An (N, 2) array of the transformed (x, y) coordinates.
         """
         h, w = image_shape[:2]
         x = coords[:, 0].copy()
         y = coords[:, 1].copy()
+        
         # --- rotation ---
         k = (self.rotation_deg // 90) % 4
         if k == 1:        # 90° CCW
@@ -43,11 +68,13 @@ class ImageFlipper:
         elif k == 3:      # 270° CCW
             x, y = h - 1 - y, x
             h, w = w, h
+            
         # --- flips ---
         if self.flip_x:   # left-right
             x = w - 1 - x
         if self.flip_y:   # up-down
             y = h - 1 - y
+            
         return np.column_stack([x, y])
     
     # def save(self, path):
@@ -55,7 +82,6 @@ class ImageFlipper:
 
     # def load(self, path):
     #     return
-    
 
 
 def calc_focus_score(image):

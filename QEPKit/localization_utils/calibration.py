@@ -27,6 +27,10 @@ from .fitting import fit_all_gaussian2d, eval_gaussian2d_patchwise
 # from .plotting import plot_gaussian2d_contours
 from ..fitting_utils import fit_result_to_dict, df_params_to_numpy
 
+# just supress some scikit-image warning about future deprecation
+import warnings
+warnings.filterwarnings("ignore", category=FutureWarning, message=".*estimate.*")
+
 
 class CalibrationModel:
     """
@@ -366,7 +370,8 @@ class CalibrationModel:
         """
         dst = invert_y(dst, image_height=self.calib_image.shape[0])
         sim_tform = SimilarityTransform()
-        sim_tform.estimate(src=src, dst=dst)
+        # sim_tform.estimate(src=src, dst=dst)
+        sim_tform.estimate(src=src, dst=dst)   # resolving future warning
         return sim_tform
     
     def _estimate_correction_transform(self, model):

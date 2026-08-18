@@ -7,3 +7,5 @@ _deprecated
 .vscode
 .venv/
 env/
+*.egg-info/
+.cache/

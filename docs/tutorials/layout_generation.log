@@ -1,26 +1,25 @@
-2026-08-10 13:48:47,526 - INFO - Initialized TargetedLayout with 7840 target emitters.
-2026-08-10 13:48:48,184 - INFO - Starting auto-assignment and overlap resolution...
-2026-08-10 13:48:48,188 - INFO - 
+2026-08-14 17:09:35,249 - INFO - Initialized TargetedLayout with 7840 target emitters.
+2026-08-14 17:09:35,755 - INFO - Starting auto-assignment and overlap resolution...
+2026-08-14 17:09:35,758 - INFO - 
 Grouped footprint library into 3 size-ranked bins:
-2026-08-10 13:48:48,189 - INFO -   - Bin 1: ['anc_XWG_775-785nm'] (~567.9 µm²)
-2026-08-10 13:48:48,191 - INFO -   - Bin 2: ['anc_WGM_775-785nm'] (~230.5 µm²)
-2026-08-10 13:48:48,194 - INFO -   - Bin 3: ['efp_BE_V3F'] (~34.6 µm²)
-2026-08-10 13:48:48,196 - INFO - ----------------------------------------
-2026-08-10 13:48:48,197 - INFO - 
+2026-08-14 17:09:35,759 - INFO -   - Bin 1: ['anc_XWG_775-785nm'] (~567.9 µm²)
+2026-08-14 17:09:35,766 - INFO -   - Bin 2: ['anc_WGM_775-785nm'] (~230.5 µm²)
+2026-08-14 17:09:35,767 - INFO -   - Bin 3: ['efp_BE_V3F'] (~34.6 µm²)
+2026-08-14 17:09:35,771 - INFO - ----------------------------------------
+2026-08-14 17:09:35,772 - INFO - 
 [1/3] Assigning size bin: ['anc_XWG_775-785nm'] (Default orientations)
-2026-08-10 13:48:55,795 - INFO -   - Dropped 1280 devices: Intersects fiducial markers.
-2026-08-10 13:49:00,473 - INFO -   - Dropped 3396 devices: Device-to-device spatial conflict (MWIS).
-2026-08-10 13:49:00,474 - INFO - 
+2026-08-14 17:09:44,296 - INFO -   - Dropped 1254 devices: Intersects fiducial markers.
+2026-08-14 17:09:50,377 - INFO -   - Dropped 3374 devices: Device-to-device spatial conflict (MWIS).
+2026-08-14 17:09:50,379 - INFO - 
 [2/3] Assigning size bin: ['anc_WGM_775-785nm'] (Default orientations)
-2026-08-10 13:49:04,548 - INFO -   - Dropped 255 devices: Intersects fiducial markers.
-2026-08-10 13:49:10,717 - INFO -   - Dropped 4382 devices: Device-to-device spatial conflict (MWIS).
-2026-08-10 13:49:10,732 - INFO - 
+2026-08-14 17:09:54,354 - INFO -   - Dropped 323 devices: Intersects fiducial markers.
+2026-08-14 17:10:01,560 - INFO -   - Dropped 4285 devices: Device-to-device spatial conflict (MWIS).
+2026-08-14 17:10:01,562 - INFO - 
 [2/3] Fallback assignment: 'anc_WGM_775-785nm' rotated -90 degrees
-2026-08-10 13:49:16,908 - INFO -   - Dropped 945 devices: Intersects fiducial markers.
-2026-08-10 13:49:21,996 - INFO -   - Dropped 3484 devices: Device-to-device spatial conflict (MWIS).
-2026-08-10 13:49:21,998 - INFO - 
+2026-08-14 17:10:08,539 - INFO -   - Dropped 851 devices: Intersects fiducial markers.
+2026-08-14 17:10:15,337 - INFO -   - Dropped 3579 devices: Device-to-device spatial conflict (MWIS).
+2026-08-14 17:10:15,338 - INFO - 
 [3/3] Assigning size bin: ['efp_BE_V3F'] (Default orientations)
-2026-08-10 13:49:36,610 - INFO -   - Dropped 4283 devices: Device-to-device spatial conflict (MWIS).
-2026-08-10 13:49:36,613 - INFO - Assignment complete: 2075/7840 devices successfully placed (26.5% yield).
-2026-08-10 13:51:32,768 - INFO - Initialized TargetedLayout with 7840 target emitters.
-2026-08-10 13:53:52,304 - INFO - Initialized TargetedLayout with 7840 target emitters.
+2026-08-14 17:10:30,372 - INFO -   - Dropped 4233 devices: Device-to-device spatial conflict (MWIS).
+2026-08-14 17:10:30,375 - INFO - Assignment complete: 2129/7840 devices successfully placed (27.2% yield).
+2026-08-14 17:11:58,251 - INFO - Initialized TargetedLayout with 7840 target emitters.

@@ -1,7 +1,8 @@
 import numpy as np
 import pandas as pd
 from pathlib import Path
-from matplotlib import cm
+# from matplotlib import cm
+import matplotlib as mpl
 from matplotlib.figure import Figure
 from matplotlib.axes import Axes
 
@@ -90,9 +91,10 @@ def plot_voltage_series(
                 # return fig, ax
                 # peak_wvls = []
                 peak_wvls = [df.peak1_center.values.mean() for _, df in fit_results_df.groupby('detected_peak')]
-                print(peak_wvls)
+                # print(peak_wvls)
                 peak_centers = peak_wvls if units=='nm' else wavelength_to_energy(peak_wvls)
-                peak_cmap = cm.get_cmap('cool')
+                # peak_cmap = cm.get_cmap('cool')
+                peak_cmap = mpl.colormaps['cool']
                 peak_colors = peak_cmap(np.linspace(0, 1.0, len(peak_centers)))
                 if annotate:
                     for j, peak_center in enumerate(peak_centers):
@@ -124,7 +126,7 @@ def plot_voltage_series(
             #     ax2.plot(X[peak_idx], peak_cts/np.max(counts[idx]), c=peak_colors[j], ls='none', marker='x')
     if cbar:
         fig, cbar = add_continuous_colorbar(fig, cmap=cmap, vmin=np.min(counts), vmax=np.max(counts), location='right')
-        cbar.set_label('Normalized Counts', fontsize=DEFAULT_FONTS['labels'])
+        cbar.set_label('Normalized counts', fontsize=DEFAULT_FONTS['labels'])
         cbar.ax.tick_params(labelsize=DEFAULT_FONTS['yticks'])
 
     # final axis formatting

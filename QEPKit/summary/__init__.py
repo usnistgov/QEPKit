@@ -9,6 +9,7 @@ from .compile import (
     create_master_galleries,
     compile_field_results,
     compile_emitter_results,
+    summarize_group
 )
 
 
@@ -22,5 +23,6 @@ __all__ = [
     "run_compilation",
     "create_master_galleries",
     "compile_field_results",
-    "compile_emitter_results"
+    "compile_emitter_results",
+    "summarize_group"
 ]

@@ -1,6 +1,7 @@
 import numpy as np
 import pandas as pd
-from matplotlib import colors, cm
+import matplotlib as mpl
+from matplotlib import colors#, cm
 from matplotlib import pyplot as plt
 from typing import Literal
 
@@ -44,7 +45,8 @@ def add_continuous_colorbar(fig, cmap='viridis', vmin=0, vmax=1, location='right
     bottom = np.min([bbox.y0 for bbox in bboxes])
     left = np.min([bbox.x0 for bbox in bboxes])
     right = np.max([bbox.x1 for bbox in bboxes])
-    cmap = cm.get_cmap(cmap)
+    # cmap = cm.get_cmap(cmap)
+    cmap = mpl.colormaps[cmap]
     norm = colors.Normalize(vmin=vmin, vmax=vmax)
     sm = plt.cm.ScalarMappable(cmap=cmap,
                                norm=norm)
@@ -194,11 +196,13 @@ def plot_series_analysis(
     # peak_fits_df = peak_fits_df.dropna().reset_index(drop=True)
     valid_peaks = peak_fits_df.detected_peak.unique().tolist()
     peaks = peaks or valid_peaks#peak_fits_df.detected_peak.unique().tolist()
-    peak_cmap = cm.get_cmap(cmap)
+    # peak_cmap = cm.get_cmap(cmap)
+    peak_cmap = mpl.colormaps[cmap]
     colors = peak_cmap(np.linspace(0,1, len(peak_fits_df.detected_peak.unique().tolist())))
     ybounds = []
     xbounds = []
     for i, peak_idx in enumerate(peaks):
+        param_dict = None   # initialize this for a fallback
         if peak_idx not in valid_peaks:
             continue
         peak_df = peak_fits_df[peak_fits_df.detected_peak==peak_idx]
@@ -212,30 +216,56 @@ def plot_series_analysis(
         if yerr is not None:
             yerr_valid = yerr[mask]# if yerr else None
 
+        # # overlay fit result if given
+        # if analysis_fits_df is not None and not analysis_fits_df.empty:
+        #     fit_df = analysis_fits_df[analysis_fits_df.detected_peak==peak_idx].dropna()
+        #     if fit_df.empty:
+        #         continue
+
+        #     # evaluate fit on fine grid
+        #     model_spec = fit_df.model_spec.item()
+        #     param_names = get_expected_param_names(model_spec)
+        #     param_dict = {col: fit_df[col].iloc[0] for col in fit_df if col in param_names}
+            
+        #     # evaluate over the full range or just valid x?
+        #     # x_fine = np.linspace(np.nanmin(x), np.nanmax(x), 1000)
+        #     x_fine = np.linspace(np.min(x_valid), np.max(x_valid), 1000)
+        #     fit = eval_model(x=x_fine, model_spec=model_spec, param_dict=param_dict)
+            
+        #     # optional transform to fit values for plotting
+        #     if data_transform is not None:
+        #         x_fine, fit, _ = data_transform(peak_df=peak_df, x=x_fine, y=fit, yerr=None, fit_params=param_dict, model_spec=model_spec)
+        #         # x_fine, fit, _ = data_transform(x_fine, fit, yerr=None, fit_params=param_dict, model_spec=model_spec)
+        #     ax.plot(x_fine, fit, color=colors[peak_idx-1], label='fit', alpha=alpha)
+        # else:
+        #     param_dict = None
+        #     model_spec = None
         # overlay fit result if given
         if analysis_fits_df is not None and not analysis_fits_df.empty:
-            fit_df = analysis_fits_df[analysis_fits_df.detected_peak==peak_idx].dropna()
-            if fit_df.empty:
-                continue
-
-            # evaluate fit on fine grid
-            model_spec = fit_df.model_spec.item()
-            param_names = get_expected_param_names(model_spec)
-            param_dict = {col: fit_df[col].iloc[0] for col in fit_df if col in param_names}
+            fit_df = analysis_fits_df[analysis_fits_df.detected_peak==peak_idx]
             
-            # evaluate over the full range or just valid x?
-            # x_fine = np.linspace(np.nanmin(x), np.nanmax(x), 1000)
-            x_fine = np.linspace(np.min(x_valid), np.max(x_valid), 1000)
-            fit = eval_model(x=x_fine, model_spec=model_spec, param_dict=param_dict)
-            
-            # optional transform to fit values for plotting
-            if data_transform is not None:
-                x_fine, fit, _ = data_transform(peak_df=peak_df, x=x_fine, y=fit, yerr=None, fit_params=param_dict, model_spec=model_spec)
-                # x_fine, fit, _ = data_transform(x_fine, fit, yerr=None, fit_params=param_dict, model_spec=model_spec)
-            ax.plot(x_fine, fit, color=colors[peak_idx-1], label='fit', alpha=alpha)
-        else:
-            param_dict = None
-            model_spec = None
+            if not fit_df.empty:
+                model_spec = fit_df.model_spec.iloc[0]
+                # Only proceed if we have a valid model_spec (not NaN)
+                if pd.notna(model_spec):
+                    param_names = get_expected_param_names(model_spec)
+                    
+                    # Check if the REQUIRED parameters for the fit line are present and valid
+                    if not fit_df[param_names].isna().any().any():
+                        param_dict = {col: fit_df[col].iloc[0] for col in fit_df if col in param_names}
+                        
+                        x_fine = np.linspace(np.min(x_valid), np.max(x_valid), 1000)
+                        fit = eval_model(x=x_fine, model_spec=model_spec, param_dict=param_dict)
+                        
+                        if data_transform is not None:
+                            x_fine, fit, _ = data_transform(peak_df=peak_df, x=x_fine, y=fit, yerr=None, fit_params=param_dict, model_spec=model_spec)
+                            
+                        ax.plot(x_fine, fit, color=colors[peak_idx-1], label='fit', alpha=alpha)
+                    else:
+                        param_dict = None
+                        # Optional: Add a debug print to let you know a fit failed for a specific peak
+                        # print(f"Warning: Fit parameters missing for peak {peak_idx}. Skipping fit line.")
+                        # pass
 
         # optional transform to data values for plotting
         if data_transform is not None:

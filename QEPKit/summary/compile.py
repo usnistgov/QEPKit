@@ -22,12 +22,12 @@ from ..io_utils import (
 # from ..spectroscopy_utils import remove_cosmic_rays_2d
 
 
-HIERARCHY_KEYS = ['dataset', 'grid', 'field', 'bpf', 'dot']
+HIERARCHY_KEYS = ['dataset', 'grid', 'field', 'image_filter', 'dot']
 CSS_CLASSES = {
     'dataset': 'dataset',
     'grid': 'grid',
     'field': 'field',
-    'bpf': 'bpf',
+    'image_filter': 'image_filter',
     'dot': 'dot'
 }
 # CSS formatting for the html galleries
@@ -53,9 +53,9 @@ details[open] > summary {
     gap: 6px;
     margin-bottom: 15px;
 }
-.bpf_group {
+.image_filter_group {
     display: flex;
-    flex-direction: row; /* images in the BPF are horizontal */
+    flex-direction: row; /* images in the image filter group are horizontal */
     flex-wrap: wrap;
     gap: 5px;
     align-items: flex-start;
@@ -378,7 +378,7 @@ def calculate_navigation_confidence(
         res_dict = dict(
             emitter_id = path_meta['dot'],
             field = path_meta['field'],
-            bpf = path_meta['bpf'],
+            image_filter = path_meta['image_filter'],
             grid = path_meta['grid'],
             dataset = path_meta['dataset'],
             offset_x = dx,
@@ -389,7 +389,7 @@ def calculate_navigation_confidence(
         )
         # optionally save the confidence figs
         if save_dir is not None:
-            fig_name = f"{path_meta['field']}_{path_meta['bpf']}_{path_meta['dot']}"
+            fig_name = f"{path_meta['field']}_{path_meta['image_filter']}_{path_meta['dot']}"
             fp_dir = save_dir/'FP'
             fp_dir.mkdir(exist_ok=True, parents=True)
             tp_dir = save_dir/'TP'
@@ -458,8 +458,8 @@ def compile_localization_results(
     # Unpack into dataframe
     coord_data = []
     residual_data = []
-    for localizer, bpf_path in zip(data, field_paths):
-        path_meta = extract_path_metadata(bpf_path, base_dir)
+    for localizer, filter_path in zip(data, field_paths):
+        path_meta = extract_path_metadata(filter_path, base_dir)
 
         # safety assignments for legacy compatibility
         if 'x_um' not in localizer.qd_fit_results.columns:
@@ -476,7 +476,7 @@ def compile_localization_results(
                 "dot_id": dot.dot_id,
                 "field": localizer.name,
                 "grid": path_meta['grid'],
-                "bpf": path_meta['bpf'],
+                "image_filter": path_meta['image_filter'],
                 "dataset": path_meta['dataset'],
                 "pixel_intensity": dot.pixel_intensity,
                 "x_um": dot.x_um,
@@ -609,8 +609,8 @@ def compile_results(
 
     loc_cfg = compile_config.get('localization', {})
     if loc_cfg.get('enabled', False):
-        bpf_paths = list(iter_field_paths(fields=fields, path_filters={}, base_dir=base_dir, include_bpf=True))
-        field_paths = list(iter_field_paths(fields=fields, path_filters={}, base_dir=base_dir, include_bpf=False))
+        filter_paths = list(iter_field_paths(fields=fields, path_filters={}, base_dir=base_dir, include_filter=True))
+        field_paths = list(iter_field_paths(fields=fields, path_filters={}, base_dir=base_dir, include_filter=False))
         if field_paths:
             if loc_cfg.get("gallery", False):
                 loc_html = create_localization_gallery(
@@ -623,7 +623,7 @@ def compile_results(
                 html_dict['localization'].append(loc_html)
             if loc_cfg.get('summary', False):
                 localization_dict = compile_localization_results(
-                    field_paths = bpf_paths,
+                    field_paths = filter_paths,
                     out_dir = out_dir,
                     base_dir = base_dir,
                     file_pattern = file_patterns['localization'],
@@ -741,37 +741,37 @@ def create_localization_gallery(
 
     def process_field(field_dir: Path) -> str:
         """
-        Collect all images for a field, including BPF subfolders if present.
-        Each image is labeled with its BPF name instead of a separate header.
-        Returns a single HTML string for this field with BPF images in-line.
+        Collect all images for a field, including image filter subfolders if present.
+        Each image is labeled with its image filter name instead of a separate header.
+        Returns a single HTML string for this field with image filter images in-line.
         """
         field_html = ['<div class="field_group">']  # container for the entire field
-        # Images directly under field_dir (no BPF folder)
+        # Images directly under field_dir (no image filter folder)
         direct_images = [img for img in sorted(field_dir.iterdir()) if img.is_file() and img.suffix.lower() in image_exts]
         if direct_images:
-            field_html.append('<div class="bpf_group">')
+            field_html.append('<div class="image_filter_group">')
             for img in direct_images:
                 rel_path = os.path.relpath(img, out_dir)
                 field_html.append(
                     f'<div class="imgbox"><p>{img.name}</p>'
                     f'<img src="{rel_path}" loading="lazy"></div>'
                 )
-            field_html.append('</div>')  # close bpf_group
+            field_html.append('</div>')  # close image_filter_group
 
-        # Images under BPF subdirs
-        bpf_dirs = [d for d in sorted(field_dir.iterdir()) if d.is_dir()]
-        for bpf_dir in bpf_dirs:
-            images = [img for img in sorted(bpf_dir.iterdir()) if img.suffix.lower() in image_exts]
+        # Images under image filter subdirs
+        filter_dirs = [d for d in sorted(field_dir.iterdir()) if d.is_dir()]
+        for filter_dir in filter_dirs:
+            images = [img for img in sorted(filter_dir.iterdir()) if img.suffix.lower() in image_exts]
             if not images:
                 continue
-            field_html.append('<div class="bpf_group">')
+            field_html.append('<div class="image_filter_group">')
             for img in images:
                 rel_path = os.path.relpath(img, out_dir)
                 field_html.append(
-                    f'<div class="imgbox"><p>{bpf_dir.name}</p>'
+                    f'<div class="imgbox"><p>{filter_dir.name}</p>'
                     f'<img src="{rel_path}" loading="lazy"></div>'
                 )
-            field_html.append('</div>')  # close bpf_group
+            field_html.append('</div>')  # close image_filter_group
         field_html.append('</div>')  # close field_group
         return "".join(field_html)
     
@@ -794,7 +794,7 @@ def create_localization_gallery(
         keys = list(node.keys())
 
         if "__items__" in keys:
-            # Each item is already a string with BPF groups intact
+            # Each item is already a string with image filter groups intact
             for item in node['__items__']:
                 html.append(item)
 
@@ -922,3 +922,102 @@ def run_compilation(
             all_htmls[res_type].extend(htmls)
     return all_summaries, all_htmls
 
+
+def summarize_group(g, max_rel_err = 0.5, fwhm_bounds=(0,5), bpf_fwhm=10):
+    """ Summarize power series results into reduced df with 1 row per dot """
+    # first, we should "clean" the group by dropping all NaNs or bad fits so we don't accidentally use "bad" results in the summary
+    cols = ['peak1_center', 'peak1_center_stderr', 'peak1_fwhm', 'peak1_fwhm_stderr', 'peak1_area', 'peak1_area_stderr']
+    id_dict = {}#{key: val for key, val in zip(id_keys, id_vals)}
+    g = g[g.pump=='laser']
+    g = g.dropna(subset=cols)
+    if g.empty:
+        # early return if no valid rows remain then use NaNs for that dot
+        return pd.Series(id_dict | {'x_wvl':np.nan, 'x_wvl_err':np.nan, 'fwhm':np.nan, 'fwhm_err':np.nan, 'area':np.nan, 'area_err':np.nan, 'detected_peak':np.nan, 'selection_mode':'invalid_fits'})
+
+    # print(np.max(g['peak1_fwhm_stderr']/g['peak1_fwhm']))
+
+    # keep only data with reasonable peak fits
+    g = g[g['peak1_fwhm_stderr'] / g['peak1_fwhm'] < max_rel_err]
+    g = g[(g['peak1_fwhm']>np.min(fwhm_bounds)) & (g['peak1_fwhm']<np.max(fwhm_bounds))]
+    if g.empty:
+        # early return if no valid rows remain then use NaNs for that dot
+        return pd.Series(id_dict | {'x_wvl': np.nan, 'x_wvl_err': np.nan, 'fwhm': np.nan, 'fwhm_err': np.nan, 'area':np.nan, 'area_err':np.nan, 'detected_peak': np.nan, 'selection_mode': 'invalid_fits'})
+    
+    # determine exciton wavelengths per detected peak (take average wvl of each detected peak)
+    centers = (
+        g.loc[g.groupby('detected_peak')['peak1_center_stderr'].idxmin()]
+        [['peak1_area', 'peak1_area_stderr', 'detected_peak', 'peak1_center', 'peak1_center_stderr', 'dataset', 'grid', 'field', 'dot_id']]
+        .reset_index(drop=True)
+    )
+    
+    if centers.empty:
+        return pd.Series(id_dict | {'x_wvl': np.nan, 'x_wvl_err': np.nan, 'fwhm': np.nan, 'fwhm_err': np.nan, 'area':np.nan, 'area_err':np.nan, 'detected_peak': np.nan, 'selection_mode': 'invalid_fits'})
+
+    # 1. Determine the hardware filter boundaries
+    if 'auto_manydots_Q3' in g.dataset.iloc[0]:
+        bpf = int(g.dataset.iloc[0].strip('auto_manydots_Q3_XXXnmBPF'))
+    else:
+        bpf = 770 # Default fallback
+        
+    bpf_low = bpf - bpf_fwhm/2
+    bpf_high = bpf + bpf_fwhm/2
+    
+    # Flag which peaks physically belong in this filter
+    centers['in_band'] = centers['peak1_center'].between(bpf_low, bpf_high)
+
+    # ====================================================================
+    # NEW ROBUST HYBRID ASSIGNMENT: BPF Windowing + Multiplet Physics
+    # ====================================================================
+    
+    if centers['in_band'].any():
+        # Case A: We have valid peaks inside the filter window.
+        # Find the brightest anchor ONLY among the in-band candidates.
+        in_band_centers = centers[centers['in_band']]
+        anchor_peak = in_band_centers.loc[in_band_centers['peak1_area'].idxmax()]
+        mode_prefix = 'inband'
+    else:
+        # Case B: Absolute Fallback. The QD is totally out of band.
+        # Find the peak physically closest to the BPF center to avoid grabbing distant stray traps.
+        centers['dist_to_bpf'] = np.abs(centers['peak1_center'] - bpf)
+        anchor_peak = centers.loc[centers['dist_to_bpf'].idxmin()]
+        mode_prefix = 'outband_nearest'
+
+    # Now apply the physics rule: Draw a tight multiplet around the chosen anchor
+    tight_tol = 1.5 
+    multiplet = centers[centers['peak1_center'].between(
+        anchor_peak['peak1_center'] - tight_tol, 
+        anchor_peak['peak1_center'] + tight_tol
+    )]
+    
+    # Choose the highest energy (lowest wavelength) state within the isolated multiplet
+    chosen = multiplet.sort_values('peak1_center', ascending=True).iloc[0]
+    
+    # Log the exact decision path for debugging
+    if len(multiplet) > 1:
+        mode = f'{mode_prefix}_multiplet_max_E'
+    else:
+        mode = f'{mode_prefix}_isolated'
+
+    # ====================================================================
+    
+    # Calculate robust FWHM
+    fwhm_candidates = g[(g['detected_peak'] == chosen['detected_peak']) & (g['peak1_fwhm_stderr']/g['peak1_fwhm']<1)]
+    if not fwhm_candidates.empty:
+        weights = 1 / fwhm_candidates['peak1_fwhm_stderr']**2
+        fwhm_row = pd.Series({
+            'peak1_fwhm': np.average(fwhm_candidates['peak1_fwhm'], weights=weights),
+            'peak1_fwhm_stderr': np.sqrt(1 / weights.sum())  
+        })
+    else:
+        fwhm_row = pd.Series({'peak1_fwhm': np.nan, 'peak1_fwhm_stderr': np.nan})
+
+    return pd.Series(id_dict | {
+        'x_wvl': chosen['peak1_center'],
+        'x_wvl_err': chosen['peak1_center_stderr'],
+        'fwhm': fwhm_row['peak1_fwhm'],
+        'fwhm_err': fwhm_row['peak1_fwhm_stderr'],
+        'area': chosen['peak1_area'],
+        'area_err': chosen['peak1_area_stderr'],
+        'detected_peak': int(chosen['detected_peak']),
+        'selection_mode': mode
+    })

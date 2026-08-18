@@ -10,17 +10,27 @@ from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_compl
 from .localization_utils import CalibrationModel, FieldLocalizer
 
 # supported file type extensions for loading data and analysis results
-SUPPORTED_EXTS = {'.pkl', '.pickle', '.parquet', '.csv'}
+SUPPORTED_EXTS = {'.parquet', '.csv', '.pkl', '.pickle'}
 PREFFERED_EXTS = ['.parquet', '.pkl', '.pickle', '.csv']    # fastest to slowest ordering
 
 # BPF_PATTERN = re.compile(r"(nm|bpf)", re.IGNORECASE)
-BPF_PATTERN = re.compile(r"^\d{3}nm(_bpf)?$")#, re.IGNORECASE)
+# BPF_PATTERN = re.compile(r"^\d{3}nm(_bpf)?$")#, re.IGNORECASE)
+# a new, more robust regex for general optical filters beyond just bandpass(including LPF, BPF, SPF, ...)
+FILTER_PATTERN = re.compile(
+    r"(?i)^(?:(?P<prefix>BPF|LP|SP|SPF|LPF)[-_]?)?"
+    r"(?P<wavelength>\d+)"
+    r"(?P<unit_wave>\s*nm)?"
+    r"(?:[-_](?P<fwhm>\d+)(?P<unit_fwhm>\s*nm)?)?"
+    r"(?:[-_]?(?P<suffix>BPF|LP|SP|SPF|LPF))?$"
+)
+
 DOT_PATTERN = re.compile(r"^d.*\d+")
 PATH_LEVELS = [
     "dataset",
     "grid",
     "field",
-    "bpf",
+    # "bpf",
+    "image_filter",
     "dot",
 ]
 
@@ -32,26 +42,30 @@ class Field:
         self.grid = grid
         self.field = field
         self.dot_pattern = DOT_PATTERN
-        self.bpf_pattern = BPF_PATTERN
+        # self.bpf_pattern = BPF_PATTERN
+        self.filter_pattern = FILTER_PATTERN
     
     def path(self, base_dir: Path) -> Path:
         return base_dir / self.rel_path
     
-    def bpf_dirs(self, base_dir, allowed_bpfs):
+    def filter_dirs(self, base_dir, allowed_filters):
         field_abs = self.path(base_dir)
         if not field_abs.exists():
             return []
-        bpfs = [p for p in field_abs.iterdir() if p.is_dir() and self.bpf_pattern.search(p.name)]
-        if allowed_bpfs is not None:
-            bpfs = [b for b in bpfs if b.name in allowed_bpfs]
-        if not bpfs:
+        
+        # Updated to use the helper
+        filters = [p for p in field_abs.iterdir() if p.is_dir() and is_valid_filter_name(p.name)]
+        
+        if allowed_filters is not None:
+            filters = [b for b in filters if b.name in allowed_filters]
+        if not filters:
             return [None]
-        return bpfs
+        return filters
 
-    def dot_dirs(self, base_dir:Path, bpf_name:str, allowed_dots=None):
+    def dot_dirs(self, base_dir:Path, filter_name:str, allowed_dots=None):
         field_abs = self.path(base_dir)
-        if bpf_name is not None:
-            dot_base = field_abs/bpf_name/'dots'
+        if filter_name is not None:
+            dot_base = field_abs/filter_name/'dots'
         else:
             dot_base = field_abs/'dots'
         if not dot_base.exists():
@@ -64,28 +78,55 @@ class Field:
         return dot_dirs
 
 
+# def is_field_dir(path: Path):
+#     """
+#     A directory is considered a "field" directory iff:
+#         1. Image filter dirs exist within it (new hierarchy), OR
+#         2. 'dots' or ['selected_dots.csv', '*localization*.pkl'] exist within it (old hierarchy)
+#     Ignores anything with "_" in name
+#     """
+#     has_filter_dirs = any(p.is_dir() and FILTER_PATTERN.search(p.name) for p in path.iterdir())
+#     has_dots = (path/'dots').exists()
+#     has_localization = any(path.glob("*localization.pkl"))
+#     # not_summary = 
+#     # print(has_filter_dirs, has_dots, has_localization)
+#     return has_filter_dirs or has_dots or has_localization
+
 def is_field_dir(path: Path):
-    """
-    A directory is considered a "field" directory iff:
-        1. "BPF" dirs exist within it (new hierarchy), or
-        2. 'dots' or ['selected_dots.csv', '*localization*.pkl'] exist within it (old hierarchy)
-    Ignores anything with "_" in name
-    """
-    has_bpf_dirs = any(p.is_dir() and BPF_PATTERN.search(p.name) for p in path.iterdir())
+    # Updated to use the helper
+    has_filter_dirs = any(p.is_dir() and is_valid_filter_name(p.name) for p in path.iterdir())
     has_dots = (path/'dots').exists()
     has_localization = any(path.glob("*localization.pkl"))
-    # not_summary = 
-    # print(has_bpf_dirs, has_dots, has_localization)
-    return has_bpf_dirs or has_dots or has_localization
+    return has_filter_dirs or has_dots or has_localization
 
+def is_valid_filter_name(name: str) -> bool:
+    """
+    Checks if a string matches the optical filter pattern 
+    AND contains at least one optical identifier (e.g., 'BPF', 'LP', or 'nm')
+    to prevent matching pure numbers.
+    """
+    match = FILTER_PATTERN.match(name)
+    if not match:
+        return False
+    
+    meta = match.groupdict()
+    # Ensure it's not just a pure number by checking for units/prefixes
+    has_optical_identifier = any([
+        meta.get('prefix'), 
+        meta.get('suffix'), 
+        meta.get('unit_wave'), 
+        meta.get('unit_fwhm')
+    ])
+    
+    return bool(has_optical_identifier)
 
 def extract_path_metadata(path: Path, base_dir: Path = None) -> dict:
     """
     Extract hierarchical path metadata from a Path object.
     Assumes relative path structure:
-        <dataset>/<grid>/<field>/<bpf?>/dots/<dot>
+        <dataset>/<grid>/<field>/<image_filter?>/dots/<dot>
     Returns:
-        dict with keys: dataset, grid, field, bpf, dot
+        dict with keys: dataset, grid, field, image_filter, dot
     """
     if base_dir is not None:
         rel_path = path.relative_to(base_dir)
@@ -96,7 +137,8 @@ def extract_path_metadata(path: Path, base_dir: Path = None) -> dict:
         'dataset': None,
         'grid': None,
         'field': None,
-        'bpf': None,
+        # 'bpf': None,
+        'image_filter': None,
         'dot': None
     }
     # simple heuristic for legacy vs new hierarchy
@@ -109,7 +151,7 @@ def extract_path_metadata(path: Path, base_dir: Path = None) -> dict:
             meta['field'] = parts[2]
         # optional BPF between field and dots
         if dots_idx == 4:
-            meta['bpf'] = parts[3]
+            meta['image_filter'] = parts[3]
         # the dot dir name itself
         if dots_idx + 1 < len(parts):
             meta['dot'] = parts[dots_idx + 1]
@@ -120,7 +162,7 @@ def extract_path_metadata(path: Path, base_dir: Path = None) -> dict:
             meta['grid'] = parts[1]
             meta['field'] = parts[2]
         if len(parts) >= 4:
-            meta['bpf'] = parts[3]
+            meta['image_filter'] = parts[3]
     return meta
 
 
@@ -186,31 +228,31 @@ def iter_dot_paths(fields, path_filters, base_dir=None):
     """
     Generator that yields the Path of each dot for all matching filters
     """
-    allowed_bpfs = path_filters.get('bpf', None)
+    allowed_filters = path_filters.get('image_filter', None)
     allowed_dots = path_filters.get('dot', None)
     for f in fields:
-        for bpf in f.bpf_dirs(base_dir, allowed_bpfs):
-            dots = f.dot_dirs(base_dir, bpf.name if bpf is not None else None, allowed_dots)
+        for filter in f.filter_dirs(base_dir, allowed_filters):
+            dots = f.dot_dirs(base_dir, filter.name if filter is not None else None, allowed_dots)
             for dot_path in dots:
                 yield dot_path
 
 
-def iter_field_paths(fields, path_filters, base_dir=None, include_bpf=False):
+def iter_field_paths(fields, path_filters, base_dir=None, include_filter=False):
     """
-    Generator that yields the Path of each field (or child bpf dir) for all matching filters
+    Generator that yields the Path of each field (or child filter dir) for all matching filters
     """
     # given fields should already be filtered, but here just in case
     allowed_fields = path_filters.get('field')
-    allowed_bpfs = path_filters.get('bpf')
+    allowed_filters = path_filters.get('image_filter')
     for f in fields:
         if allowed_fields is not None and f.field not in allowed_fields:
             continue
-        if include_bpf:
-            for bpf in f.bpf_dirs(base_dir, allowed_bpfs):
-                if bpf is None:
+        if include_filter:
+            for img_filter in f.filter_dirs(base_dir, allowed_filters):
+                if img_filter is None:
                     yield f.path(base_dir)
                 else:
-                    yield f.path(base_dir)/bpf.name
+                    yield f.path(base_dir)/img_filter.name
         else:
             yield f.path(base_dir)
 
@@ -341,10 +383,10 @@ def convert_pkl_to_parquet(input_path, base_dir, output_base_dir, subdir='power_
     df = load_series(input_path, subdir=subdir)
     path_meta = extract_path_metadata(input_path, base_dir=base_dir)
 
-    if path_meta.get('bpf') is None:
+    if path_meta.get('image_filter') is None:
         save_path = output_base_dir/path_meta.get('dataset')/path_meta.get('grid')/path_meta.get('field')/'dots'/path_meta.get('dot')/subdir
     else:
-        print('not implemented with BPF yet')
+        print('not implemented with image filter yet')
     
     save_path.mkdir(exist_ok=True, parents=True)
     # save_path = output_path if subdir is None else output_path/subdir
@@ -356,10 +398,10 @@ def copy_roi_images(dot_dir: Path, base_dir: Path, output_base_dir: Path):
     """
     try:
         path_meta = extract_path_metadata(dot_dir, base_dir=base_dir)
-        if path_meta.get('bpf') is None:
+        if path_meta.get('image_filter') is None:
             save_dir = output_base_dir / path_meta.get('dataset', 'unnamed_ds') / path_meta.get('grid', 'unnamed_grid') / path_meta.get('field', 'unnamed_field') / 'dots' / path_meta.get('dot', 'unnamed_dot')
         else:
-            return "Skipped: BPF not implemented"
+            return "Skipped: image filter not implemented"
         save_dir.mkdir(exist_ok=True, parents=True)
         copied = []
         # Iterating over all .tif files in the target dot directory
@@ -378,11 +420,11 @@ def copy_and_rename_images(input_path, base_dir, output_base_dir, subdir='master
         path_meta = extract_path_metadata(input_path, base_dir=base_dir)
         
         # Images are at the field level, so we don't go down to the 'dots' folder
-        if path_meta.get('bpf') is None:
+        if path_meta.get('image_filter') is None:
             # Using .get() fallbacks to prevent errors if the dict is incomplete during testing
             save_dir = output_base_dir / path_meta.get('dataset', 'unnamed_ds') / path_meta.get('grid', 'unnamed_grid') / path_meta.get('field', 'unnamed_field')
         else:
-            return "Skipped: BPF not implemented"
+            return "Skipped: image filter not implemented"
             
         save_dir.mkdir(exist_ok=True, parents=True)
         copied = []
@@ -415,11 +457,11 @@ def copy_misc_field_files(input_path, base_dir, output_base_dir, subdir=None):
         path_meta = extract_path_metadata(input_path, base_dir=base_dir)
         
         # Images are at the field level, so we don't go down to the 'dots' folder
-        if path_meta.get('bpf') is None:
+        if path_meta.get('image_filter') is None:
             # Using .get() fallbacks to prevent errors if the dict is incomplete during testing
             save_dir = output_base_dir / path_meta.get('dataset', 'unnamed_ds') / path_meta.get('grid', 'unnamed_grid') / path_meta.get('field', 'unnamed_field')
         else:
-            return "Skipped: BPF not implemented"
+            return "Skipped: image_filter not implemented"
         save_dir.mkdir(exist_ok=True, parents=True)
         copied = []
         file_pats = ['filtered_dots.pkl', '*dot_distances.pkl', '*time_dict.pkl']

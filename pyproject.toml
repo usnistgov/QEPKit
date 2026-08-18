@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "QEPKit"
+version = "0.1.0"
+description = "Quantum Emitter Photonics Analysis Toolkit"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "gdstk",
+    "lmfit",
+    "matplotlib>=3.6.0",    # need new cmap syntax
+    "natsort",
+    "networkx",
+    "numba",
+    "numpy",
+    "pandas",
+    "pyarrow",
+    "pyyaml",
+    "scikit-learn",
+    "scikit-image<2.2.0",  # Protects against the future deprecation warning of transform ".estimate" method
+    "scipy",
+    "shapely",
+    "tqdm",
+
+    # Stuff for jupyter notebooks
+    "ipykernel",
+    "jupyter", 
+    "ipympl"
+]
+
+[project.optional-dependencies]
+dev = [
+    "mkdocs",
+    "mkdocs-material",
+    "mkdocs-jupyter",
+    "mkdocs-rich-argparse",
+    "mkdocstrings-python",
+    "mkdocs-include-markdown-plugin"
+]
+
+[tool.setuptools.packages.find]
+include = ["QEPKit*"]
+
+[project.scripts]
+qepkit-analyze = "QEPKit.scripts.batch_analysis:main_cli"

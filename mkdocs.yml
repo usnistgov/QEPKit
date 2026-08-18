@@ -13,16 +13,27 @@ plugins:
         python:
           options:
             show_root_heading: true
-            show_source: true # Adds a "View Source" button linking to your code
+            show_source: true 
+            members_order: source
+            group_by_category: false
   - mkdocs-jupyter
   - include-markdown
+  - mkdocs-rich-argparse:
+      module: QEPKit.scripts.batch_analysis
+      factory: get_parser
 
 nav:
   - Home: index.md
+  - Getting Started:
+    - Installation: installation.md
   - Tutorials:
-    - Creating Fiducial Layouts: tutorials/01_fiducial_layout.ipynb
-    - Creating Targeted Layouts: tutorials/02_targeted_layout.ipynb
+    - Correcting Optical Distortions: tutorials/00_optical_distortion_modeling.ipynb
+    - Localization Analysis: tutorials/01_emitter_localization.ipynb
+    - Spectral Analysis: tutorials/02_spectral_analysis.ipynb
+    - Batch Analysis Setup: tutorials/03_batch_analysis.ipynb
+    - Creating Fiducial GDSII Layouts: tutorials/04_fiducial_layout.ipynb
+    - Creating Targeted GDSII Layouts: tutorials/05_targeted_layout.ipynb
   - API Reference:
-    # - Assembler: api_reference/assembler.md
-    # - Creating Fiducial Layouts: api_reference/fiducial_layout.md
     - GDS Utilities: api_reference/gds_utils.md
+    - Localization Utilities: api_reference/localization_utils.md
+  - CLI Reference: cli.md

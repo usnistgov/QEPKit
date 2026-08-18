@@ -170,7 +170,7 @@ def add_metadata_to_df(
     df['relative_path'] = str(path.relative_to(base_dir))
     if 'dot' in metadata:
         df['dot_id'] = metadata.get('dot', 'unknown')
-    df['bpf'] = metadata.get('bpf', 'unknown')
+    df['image_filter'] = metadata.get('image_filter', 'unknown')
     df['field'] = metadata.get('field', 'unknown')
     df['grid'] = metadata.get('grid', 'unknown')
     df['dataset'] = metadata.get('dataset', 'unknown')

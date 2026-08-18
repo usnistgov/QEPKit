@@ -12,7 +12,7 @@ from .utils import (
     rms,
     normalize_image_by_percentile,
     background_subtract,
-    ImageFlipper
+    ImageFlipper,
 )
 
 from .fitting import(
@@ -31,11 +31,12 @@ from .detection import (
 # )
 
 from .calibration import CalibrationModel
-from .fields import FieldLocalizer
+from .fields import FieldLocalizer, LocalizerConfig
 
 
 __all__ = [
     "CalibrationModel",
+    "LocalizerConfig",
     "FieldLocalizer",
 
     "calc_focus_score",
@@ -51,7 +52,7 @@ __all__ = [
     "normalize_coords",
     "unnormalize_coords",
     "normalize_image_by_percentile",
-    "ImageFlipper"
+    "ImageFlipper",
     
     "sort_coords",
     "invert_y",
