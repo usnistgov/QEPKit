@@ -29,10 +29,9 @@ nav:
   - Tutorials:
     - Correcting Optical Distortions: tutorials/00_optical_distortion_modeling.ipynb
     - Localization Analysis: tutorials/01_emitter_localization.ipynb
-    - Spectral Analysis: tutorials/02_spectral_analysis.ipynb
-    - Batch Analysis Setup: tutorials/03_batch_analysis.ipynb
-    - Creating Fiducial GDSII Layouts: tutorials/04_fiducial_layout.ipynb
-    - Creating Targeted GDSII Layouts: tutorials/05_targeted_layout.ipynb
+    - Batch Analysis Setup: tutorials/02_general_analysis.ipynb
+    - Creating Fiducial GDSII Layouts: tutorials/03_fiducial_layout.ipynb
+    - Creating Targeted GDSII Layouts: tutorials/04_targeted_layout.ipynb
   - API Reference:
     - GDS Utilities: api_reference/gds_utils.md
     - Localization Utilities: api_reference/localization_utils.md
