@@ -30,12 +30,13 @@ from .detection import (
 #     plot_gaussian2d_contours,
 # )
 
-from .calibration import CalibrationModel
+from .calibration import CalibrationModel, CalibrationConfig
 from .fields import FieldLocalizer, LocalizerConfig
 
 
 __all__ = [
     "CalibrationModel",
+    "CalibrationConfig",
     "LocalizerConfig",
     "FieldLocalizer",
 

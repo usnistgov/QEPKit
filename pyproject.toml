@@ -20,7 +20,7 @@ dependencies = [
     "pyarrow",
     "pyyaml",
     "scikit-learn",
-    "scikit-image<2.2.0",  # Protects against the future deprecation warning of transform ".estimate" method
+    "scikit-image",
     "scipy",
     "shapely",
     "tqdm",

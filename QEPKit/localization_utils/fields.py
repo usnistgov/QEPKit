@@ -34,9 +34,6 @@ from dataclasses import dataclass, asdict
 from functools import cached_property
 from typing import Literal
 
-# just supress some scikit-image warning about future deprecation
-import warnings
-warnings.filterwarnings("ignore", category=FutureWarning, message=".*estimate.*")
 
 # TODO
 #  + data validation on load
@@ -273,8 +270,9 @@ class FieldLocalizer:
             _ = self.gds_fid_coords
             _ = self.gds_qd_coords
         except Exception as e:
-            # if failed, we assign invalid gds coordinates
+            # if failed, we assign invalid gds coordinates and raise
             self.qd_gds_coords = None
+            raise
         # update the qd coord dataframe with gds positions
         # so, when saved, we have a single truth for compilation
         if self.gds_qd_coords is not None:
@@ -705,8 +703,6 @@ class FieldLocalizer:
         e.g.., sorted = image_fid_coords[indices] is row-major sorted fid coordinates.
         """
         sim_tform = self._get_coarse_sim_tform(image_coords=coords, ideal_coords=self.init_ideal_fid_coords)
-        # sim_tform = self._get_coarse_sim_tform(image_coords=coords,
-        #                                        ideal_coords=self.init_ideal_grid_coords)
         rot_tform = SimilarityTransform(rotation=sim_tform.rotation)
         center = np.mean(coords, axis=0)
         rot_coords = rot_tform(coords-center)+center
@@ -728,8 +724,9 @@ class FieldLocalizer:
         # estimate a rough transform using the corner points of full ideal grid
         ideal_corners = self._get_corner_points(coords=ideal_coords)
         ideal_corners = sort_by_row(ideal_corners, ascending=False, thresh=1)
-        sim_tform = SimilarityTransform()
-        sim_tform.estimate(src=ideal_corners, dst=image_corners_inv)
+        sim_tform = SimilarityTransform.from_estimate(src=ideal_corners, dst=image_corners_inv)
+        if not sim_tform:
+            raise RuntimeError(f"Coarse similarity transform failed (check corner detection): {sim_tform}")
         return sim_tform
 
     def _get_corner_points(self, coords):
@@ -837,46 +834,14 @@ class FieldLocalizer:
                 return filtered_coords
                 
         return filtered_coords # return best attempt if neither perfectly matched
-        # coords = self.ideal_fid_coords
-        # image_coords = self.image_fid_coords
-        # if missing coord from image, remove corresponding one from ideal set
-        # if len(image_fid_coords)<36:
-        #     ideal_image_coords = invert_y(self.calib.similarity_tform(ideal_fid_coords), image_height=self.fid_image.shape[0])
-        #     ideal_mean = np.mean(ideal_image_coords, axis=0)
-        #     image_mean = np.mean(image_fid_coords, axis=0)
-        #     # image_mean = np.array(self.fid_image.shape)/2   # if fits are bad, centroid fails
-        #     ideal_image_coords = ideal_image_coords + (image_mean-ideal_mean)
-        #     dist_matrix = cdist(image_fid_coords, ideal_image_coords)
-        #     best_matches = np.argmin(dist_matrix, axis=1)
-        #     all_ideal_indices = set(range(len(ideal_image_coords)))
-        #     detected_indices = set(best_matches)
-        #     missing_indices = sorted(all_ideal_indices - detected_indices)
-        #     filtered_coords = np.delete(ideal_fid_coords, missing_indices, axis=0)
 
-        #     # if the filtering did not correctly identify, try again with other mean version
-        #     if len(filtered_coords)==len(image_fid_coords):
-        #         return filtered_coords
-        #     else:
-        #         # image_mean = np.mean(image_fid_coords, axis=0)
-        #         ideal_image_coords = invert_y(self.calib.similarity_tform(ideal_fid_coords), image_height=self.fid_image.shape[0])
-        #         image_mean = np.array(self.fid_image.shape)/2   # if fits are bad, centroid fails
-        #         ideal_image_coords = ideal_image_coords + (image_mean-ideal_mean)
-        #         dist_matrix = cdist(image_fid_coords, ideal_image_coords)
-        #         best_matches = np.argmin(dist_matrix, axis=1)
-        #         all_ideal_indices = set(range(len(ideal_image_coords)))
-        #         detected_indices = set(best_matches)
-        #         missing_indices = sorted(all_ideal_indices - detected_indices)
-        #         filtered_coords = np.delete(ideal_fid_coords, missing_indices, axis=0)
-        #         return filtered_coords
-        # else:
-        #     return ideal_fid_coords
 
     def _estimate_gds_tform(self, src, dst):
         """Estimates and returns the SimilarityTransform mapping corrected fiducials to GDS fiducials."""
-        # Maps corrected fiducials --> GDS fiducials
         src = invert_y(src, image_height=self.fid_image.shape[0])
-        sim_tform = SimilarityTransform()
-        sim_tform.estimate(src=src, dst=dst)
+        sim_tform = SimilarityTransform.from_estimate(src=src, dst=dst)
+        if not sim_tform:
+            raise RuntimeError(f"GDS transform estimation failed: {sim_tform}")
         return sim_tform
 
     def _get_corr_image_coords(self, coords, calib):
@@ -897,45 +862,6 @@ class FieldLocalizer:
         coords = invert_y(coords, image_height=self.fid_image.shape[0])
         coords = self.gds_tform(coords)
         return coords
-
-    # def _detect_and_fit_fiducials(self, image, model_spec, roi_size):
-    #     """Runs the blob detection and 2D Gaussian fitting routines specifically for fiducial dots."""
-    #     # generate template from default args if None
-    #     # corner_template = create_corner_template(shape=(100,100), um_per_px=0.1, pitch_um=2.5, sigma_x=5, sigma_y=5)
-    #     # dot_template = create_dot_template(shape=(31,31), A=1, sigma_x=5, sigma_y=3., offset=0.5)
-        
-    #     dot_template = create_dot_template(shape=(31,31), A=1, sigma_x=5, sigma_y=3, offset=0)
-
-    #     # this for good images
-    #     # dot_template = create_dot_template(shape=(31,31), A=1, sigma_x=4.5, sigma_y=4.5, offset=0)
-    #     # dot_template = create_dot_template(shape=(30,30), A=1, sigma_x=2.5, sigma_y=2.5, offset=0)
-
-    #     # any image blur here? does it improve robustness?
-    #     # YES!! image smooth improved reliability with higher threshold on template match
-    #     # image_blur = gaussian(image, 2)
-    #     # we over-detect here and trim to expected 36
-    #     coords = get_template_matches(image, dot_template, n=100, thresh=self.config.template_match_thresh) #0.8  # looking for 36 fiducial dots
-    #     coords = sort_by_row(coords=coords, thresh=10, ascending=True)
-    #     coords = self._trim_image_fid_coords(coords, eps=self.config.fid_dbscan_eps, min_samples=self.config.fid_dbscan_min_samples, exclude_border=self.config.fid_exclude_border)    # was 50
-    #     # good version:
-    #     # coords = self._trim_image_fid_coords(coords, eps=50, min_samples=8, exclude_border=100)    # was 50
-
-    #     fit_results = fit_all_gaussian2d(image, coords=coords, roi_size=roi_size)
-    #     fit_dicts = []
-    #     for result in fit_results:
-    #         # print(result.covar)
-    #         if result.covar is None:
-    #             # print('bad covar')
-    #             continue   # ignore the dot if bad fit
-    #         fit_dict = fit_result_to_dict(result, model_spec=model_spec)
-    #         fit_dict['model_spec'] = model_spec
-    #         fit_dicts.append(fit_dict)
-    #     results_df = pd.DataFrame(fit_dicts)
-
-    #     # drop invalid data points
-    #     check_cols = ['sigma_x', 'sigma_y']
-    #     results_df = results_df[~(results_df[check_cols]>7).any(axis=1)].reset_index(drop=True)
-    #     return results_df
     
     # new version to replace fragile template matching
     def _detect_and_fit_fiducials(self, image, model_spec, roi_size):

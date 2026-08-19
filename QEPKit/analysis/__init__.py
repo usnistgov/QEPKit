@@ -48,11 +48,6 @@ from .stark_tuning import (
 from .localization import *
 
 
-# from .automate import (
-#     batch,
-#     specs,
-# )
-
 __all__ = [
     # power series
     "load_power_series_data",
@@ -83,10 +78,10 @@ __all__ = [
     "plot_fss_curve",
     "analyze_fss",
 
-    "load_tuning_data",
-    "fit_tuning_data",
-    "plot_tuning_curve",
-    "analyze_tuning",
+    "load_stark_tuning_data",
+    "fit_stark_tuning_data",
+    "plot_stark_tuning_curve",
+    "analyze_stark_tuning",
 
     # # automation
     # # "batch",

@@ -7,6 +7,7 @@ from functools import cached_property
 from scipy.spatial import cKDTree
 from skimage.filters import gaussian
 from scipy.spatial.distance import cdist
+from dataclasses import dataclass, asdict
 
 from skimage.transform import (
     PiecewiseAffineTransform,
@@ -27,9 +28,27 @@ from .fitting import fit_all_gaussian2d, eval_gaussian2d_patchwise
 # from .plotting import plot_gaussian2d_contours
 from ..fitting_utils import fit_result_to_dict, df_params_to_numpy
 
-# just supress some scikit-image warning about future deprecation
-import warnings
-warnings.filterwarnings("ignore", category=FutureWarning, message=".*estimate.*")
+
+@dataclass
+class CalibrationConfig:
+    """Configuration parameters for the CalibrationModel pipeline."""
+    
+    # Physical layout params
+    ideal_pitch: float = 2.5
+    nrows: int = 24
+    ncols: int = 24
+    
+    # Detection params
+    disk_radius: int = 10
+    smoothing_sigma: float = 1.5
+    min_peak_distance: int = 15
+    detection_thresh: float = 0.1
+    
+    # Fitting params
+    model_spec: str = 'gaussian2d'
+    roi_size: int = 40
+    min_fit_sigma: float = 1.5
+    max_fit_sigma: float = 7.0
 
 
 class CalibrationModel:
@@ -38,21 +57,21 @@ class CalibrationModel:
     """
     def __init__(
         self,
-        distortion_model: str = 'tps',
+        distortion_model: str = 'poly6',
         calib_image: np.ndarray = None,
-        ideal_pitch: float = 2.5,
-        nrows: int = 24,
-        ncols: int = 24,
-        model_path: str = None
+        model_path: str = None,
+        config: CalibrationConfig = None
     ):
         # if calib_image is None:
         #     raise ValueError('No calibration image provided!')
         self.distortion_model = distortion_model
         self.calib_image = calib_image
-        self.ideal_pitch = ideal_pitch
-        self.nrows = nrows
-        self.ncols = ncols
         self.model_path = model_path
+        self.config = config or CalibrationConfig()
+
+        # self.config.ideal_pitch = ideal_pitch
+        # self.config.nrows = nrows
+        # self.config.ncols = ncols
 
     @cached_property
     def init_image_grid_coords(self):
@@ -67,15 +86,17 @@ class CalibrationModel:
         """
         The FULL ideal grid coordinates in GDS frame
         """
-        coords = self._get_ideal_grid_coords(pitch=self.ideal_pitch, cols=self.ncols, rows=self.nrows)
+        coords = self._get_ideal_grid_coords(pitch=self.config.ideal_pitch, cols=self.config.ncols, rows=self.config.nrows)
         return coords
+    
     @cached_property
     def fit_results(self):
         """
         DataFrame of 2D Gaussian fits for all "good" dots in calibration array
         Important! this ignores points with large relerr in sigma x/y (avoiding "bad" dots)
         """
-        return self._detect_and_fit_grid(image=self.calib_image, roi_size=40, pos_tol=0.2, sigma_tol=1)
+        # return self._detect_and_fit_grid(image=self.calib_image, roi_size=40, pos_tol=0.2, sigma_tol=1)
+        return self._detect_and_fit_grid(image=self.calib_image)
 
 
     @cached_property
@@ -150,11 +171,9 @@ class CalibrationModel:
         _ = self.corr_image_grid_coords         # transform estimation between trimmed coords
 
     def to_dict(self):
-        """
-        A method to convert class properties to dictionary
-        Save all the "expensive" derived data involving fitting and transform estimation
-        Cheaper calculations can be re-run
-        """
+        """Converts class properties to dictionary."""
+        # You can now remove ideal_pitch, nrows, and ncols from this output entirely,
+        # as they are safely packed inside the config dictionary.
         return {
             "calib_image": self.calib_image,
             "distortion_model": self.distortion_model,
@@ -162,7 +181,8 @@ class CalibrationModel:
             "similarity_tform": self.similarity_tform,
             "fit_results": self.fit_results,
             "image_grid_coords": self.image_grid_coords,
-            "ideal_grid_coords": self.ideal_grid_coords
+            "ideal_grid_coords": self.ideal_grid_coords,
+            "config": asdict(self.config) if self.config else None
         }
     
     def save(self, path=None):
@@ -178,16 +198,26 @@ class CalibrationModel:
 
     @classmethod
     def from_dict(cls, data):
-        """
-        Creates a class instance from data dictionary
-        """
-        # obj = cls.__new__(cls)
+        """Creates a class instance from data dictionary with backward compatibility."""
         obj = cls()
-        for key in data:
-            if 'calib_image' in key:
-                obj.calib_image = data[key]
+        legacy_layout_params = {}
+        for key, value in data.items():
+            if key == 'config' and value is not None:
+                value = CalibrationConfig(**value)
+                object.__setattr__(obj, f"{key}", value)
+            elif 'calib_image' in key and value is not None:
+                value = np.array(value, dtype=np.uint16)
+                object.__setattr__(obj, f"{key}", value)
+            elif key in ['ideal_pitch', 'nrows', 'ncols']:
+                # Catch old root-level geometric parameters
+                legacy_layout_params[key] = value
             else:
-                object.__setattr__(obj, f"{key}", data[key])
+                object.__setattr__(obj, f"{key}", value)
+                
+        # If we loaded an old file that didn't have a config dict, build one now
+        if not hasattr(obj, 'config') or obj.config is None:
+            obj.config = CalibrationConfig(**legacy_layout_params)
+            
         return obj
 
     @classmethod
@@ -317,27 +347,68 @@ class CalibrationModel:
         indices = self._get_rotation_ordered_indices(coords=coords)
         return coords[indices]
 
-    def _detect_and_fit_grid(self, image, roi_size=40, pos_tol=1, sigma_tol=1):
-        ndots = self.ncols*self.nrows
-        # dot_template = create_dot_template(shape=(30,30), A=1, sigma_x=5, sigma_y=5, offset=0)
-        dot_template = create_dot_template(shape=(30,30), A=1, sigma_x=3, sigma_y=3, offset=0)
+    # def _detect_and_fit_grid(self, image, roi_size=40, pos_tol=1, sigma_tol=1):
+    #     ndots = self.config.ncols*self.config.nrows
+    #     # dot_template = create_dot_template(shape=(30,30), A=1, sigma_x=5, sigma_y=5, offset=0)
+    #     dot_template = create_dot_template(shape=(30,30), A=1, sigma_x=3, sigma_y=3, offset=0)
 
-        image_blurred = gaussian(image, sigma=1)
-        coords = get_template_matches(image_blurred, dot_template, n=ndots, thresh=0.8) # was 0.9
-        fit_results = fit_all_gaussian2d(image, coords, roi_size)
+    #     image_blurred = gaussian(image, sigma=1)
+    #     coords = get_template_matches(image_blurred, dot_template, n=ndots, thresh=0.8) # was 0.9
+    #     fit_results = fit_all_gaussian2d(image, coords, roi_size)
+    #     fit_dicts = []
+    #     for result in fit_results:
+    #         fit_dict = fit_result_to_dict(result, model_spec='gaussian2d')
+    #         fit_dict['model_spec'] = 'gaussian2d'
+    #         fit_dicts.append(fit_dict)
+    #     results_df = pd.DataFrame(fit_dicts)
+    #     # pos_cols = ['x0_stderr', 'y0_stderr']
+    #     sigma_values = results_df[['sigma_x', 'sigma_y']].values
+    #     sigma_errs = results_df[['sigma_x_stderr', 'sigma_y_stderr']].values
+    #     # results_df = results_df[~(results_df[pos_cols]>pos_tol).any(axis=1)]
+    #     # results_df = results_df[~(sigma_errs/sigma_values>sigma_tol).any(axis=1)]
+    #     return results_df
+   
+    def _detect_and_fit_grid(self, image):
+        """
+        Detects calibration grid dots using morphological background subtraction 
+        and local maxima finding, followed by 2D Gaussian fitting.
+        """
+        from skimage.morphology import white_tophat, disk
+        from skimage.feature import peak_local_max
+        from skimage.filters import gaussian
+        ndots = self.config.ncols*self.config.nrows
+        
+        footprint = disk(self.config.disk_radius)
+        flat_image = white_tophat(image, footprint)
+        smooth_image = gaussian(flat_image, sigma=self.config.smoothing_sigma)
+        
+        coords = peak_local_max(
+            smooth_image, 
+            min_distance=self.config.min_peak_distance, 
+            num_peaks=ndots, 
+            threshold_rel=self.config.detection_thresh
+        )
+        
+        fit_results = fit_all_gaussian2d(image, coords, roi_size=self.config.roi_size)
         fit_dicts = []
         for result in fit_results:
+            # Drop fits that failed to converge
+            if result.covar is None:
+                continue
             fit_dict = fit_result_to_dict(result, model_spec='gaussian2d')
             fit_dict['model_spec'] = 'gaussian2d'
             fit_dicts.append(fit_dict)
+            
         results_df = pd.DataFrame(fit_dicts)
-        # pos_cols = ['x0_stderr', 'y0_stderr']
-        sigma_values = results_df[['sigma_x', 'sigma_y']].values
-        sigma_errs = results_df[['sigma_x_stderr', 'sigma_y_stderr']].values
-        # results_df = results_df[~(results_df[pos_cols]>pos_tol).any(axis=1)]
-        # results_df = results_df[~(sigma_errs/sigma_values>sigma_tol).any(axis=1)]
+        if not results_df.empty:
+            check_cols = ['sigma_x', 'sigma_y']
+            too_large = (results_df[check_cols] > self.config.max_fit_sigma).any(axis=1)
+            too_small = (results_df[check_cols] < self.config.min_fit_sigma).any(axis=1)
+            results_df = results_df[~(too_large | too_small)].reset_index(drop=True)
+            
         return results_df
-   
+
+
     def _trim_ideal_grid_coords(self, image_coords, ideal_coords):
         # if missing points in image coords, must remove corresponding ones from ideal grid
         if len(image_coords)<len(ideal_coords):
@@ -369,9 +440,9 @@ class CalibrationModel:
         Important! assumes ordering is correct in provided src/dst arrays
         """
         dst = invert_y(dst, image_height=self.calib_image.shape[0])
-        sim_tform = SimilarityTransform()
-        # sim_tform.estimate(src=src, dst=dst)
-        sim_tform.estimate(src=src, dst=dst)   # resolving future warning
+        sim_tform = SimilarityTransform.from_estimate(src=src, dst=dst)
+        if not sim_tform:
+            raise RuntimeError(f"Primary similarity transform estimation failed: {sim_tform}")
         return sim_tform
     
     def _estimate_correction_transform(self, model):
@@ -387,18 +458,21 @@ class CalibrationModel:
         src = normalize_coords(coords=src, mean=self.mean, scale=self.scale)
         dst = normalize_coords(coords=dst, mean=self.mean, scale=self.scale)
         if model=='tps':
-            tform = ThinPlateSplineTransform()
-            tform.estimate(src=src, dst=dst)
+            tform = ThinPlateSplineTransform.from_estimate(src=src, dst=dst)
         elif model=='pat':
-            tform = PiecewiseAffineTransform()
-            tform.estimate(src=src, dst=dst)
+            tform = PiecewiseAffineTransform.from_estimate(src=src, dst=dst)
         elif 'poly' in model:
             pattern = re.compile(r'\d+')
             order = int(re.search(pattern, model).group())
             if order is None:
                 order = 0
-            tform = PolynomialTransform()
-            tform.estimate(src=src, dst=dst, order=order)
+            tform = PolynomialTransform.from_estimate(src=src, dst=dst, order=order)
+        else:
+            raise ValueError(f"Unknown distortion model: {model}")
+
+        if not tform:
+            raise RuntimeError(f"Correction transform '{model}' failed to estimate: {tform}")
+        
         return tform
 
     def _get_corner_points(self, coords):
@@ -448,9 +522,11 @@ class CalibrationModel:
         # dx, dy = self.calib_image.shape[1]//4, self.calib_image.shape[0]//4
         # x0, y0 = center[0], center[1]
         # ideal_corners = np.array([(x0-dx, y0+dy), (x0+dx, y0+dy), (x0-dx, y0-dy), (x0+dx, y0-dy)])
-        sim_tform = SimilarityTransform()
-        # sim_tform.estimate(src=ideal_corners, dst=image_corners)
-        sim_tform.estimate(src=ideal_corners, dst=image_corners_inv)
+
+        sim_tform = SimilarityTransform.from_estimate(src=ideal_corners, dst=image_corners_inv)
+        if not sim_tform:
+            raise RuntimeError(f"Coarse similarity transform estimation failed: {sim_tform}")
+        
         return sim_tform
 
 
@@ -468,6 +544,195 @@ class CalibrationModel:
         tree = cKDTree(rot_coords)
         _, indices = tree.query(sorted_rot_coords, k=1)
         return indices
+
+    def cross_validate(self, test_calib: "CalibrationModel", units: str = 'nm') -> dict:
+        """
+        Applies this model's distortion correction to another CalibrationModel's raw data
+        to verify correction robustness across different fields of view.
         
+        Args:
+            test_calib (CalibrationModel): A second, evaluated calibration array.
+            units (str): Target unit scale ('px', 'um', or 'nm'). Defaults to 'nm'.
+            
+        Returns:
+            dict: Summary metrics (mean, std, max error) and the raw residual vectors.
+        """
+        src = test_calib.image_grid_coords
+        
+        coords = invert_y(src, image_height=self.calib_image.shape[0])
+        coords = normalize_coords(coords, mean=self.mean, scale=self.scale)
+        coords = self.correction_tform(coords)
+        coords = unnormalize_coords(coords, mean=self.mean, scale=self.scale)
+        cross_corrected_coords = invert_y(coords, image_height=self.calib_image.shape[0])
+        
+        dst = test_calib.ideal_image_grid_coords
+        res = cross_corrected_coords - dst
+        
+        if units == 'px':
+            sf = 1
+        elif units == 'um':
+            sf = 1 / test_calib.similarity_tform.scale
+        elif units == 'nm':
+            sf = 1e3 / test_calib.similarity_tform.scale
+        else:
+            raise ValueError(f"Unknown units: {units}")
+            
+        res_scaled = res * sf
+        res_magnitudes = np.linalg.norm(res_scaled, axis=1)
+        
+        return {
+            'mean_error': float(np.mean(res_magnitudes)),
+            'std_error': float(np.std(res_magnitudes)),
+            'max_error': float(np.max(res_magnitudes)),
+            'residuals': res_scaled,
+            'cross_corrected_coords': cross_corrected_coords
+        }
 
+    def plot_residual_heatmap(
+        self,
+        ax=None,
+        stage='uncorrected',
+        component='mag',
+        units='nm',
+        cmap='Blues',
+        vmin=None,
+        vmax=None,
+        quiver_color='gray'
+    ):
+        """
+        Plots a continuous colored grid of residuals at physical (GDS) coordinates 
+        using pcolormesh, overlaid with a quiver plot of the residual vectors.
+        """
+        if ax is None:
+            fig, ax = plt.subplots(1, 1, figsize=(6.5, 5))
+        else:
+            fig = ax.get_figure()
+            
+        res = self.get_residuals(stage=stage, units=units)
+        
+        # Determine values and smart defaults for colormaps
+        if component == 'mag':
+            values = np.linalg.norm(res, axis=1)
+            title = f"{stage.capitalize()} Error Magnitude ({units})"
+        elif component == 'x':
+            values = res[:, 0]
+            title = f"{stage.capitalize()} X Error ({units})"
+            if vmin is None and vmax is None:
+                vmax = np.max(np.abs(values))
+                vmin = -vmax
+        elif component == 'y':
+            values = res[:, 1]
+            title = f"{stage.capitalize()} Y Error ({units})"
+            if vmin is None and vmax is None:
+                vmax = np.max(np.abs(values))
+                vmin = -vmax
+        else:
+            raise ValueError("component must be one of: 'mag', 'x', 'y'")
 
+        x_lin = np.linspace(-self.config.ideal_pitch*self.config.ncols/2 + self.config.ideal_pitch/2, 
+                             self.config.ideal_pitch*self.config.ncols/2 - self.config.ideal_pitch/2, self.config.ncols)
+        y_lin = np.linspace(self.config.ideal_pitch*self.config.nrows/2 - self.config.ideal_pitch/2, 
+                           -self.config.ideal_pitch*self.config.nrows/2 + self.config.ideal_pitch/2, self.config.nrows)
+        xv, yv = np.meshgrid(x_lin, y_lin)
+
+        # Initialize with NaNs so missing dots render as transparent/blank
+        Z = np.full(xv.shape, np.nan)
+        for i, (cx, cy) in enumerate(self.ideal_grid_coords):
+            # Find closest column/row indices for each ideal coordinate
+            c = np.argmin(np.abs(x_lin - cx))
+            r = np.argmin(np.abs(y_lin - cy))
+            Z[r, c] = values[i]
+
+        mesh = ax.pcolormesh(xv, yv, Z, cmap=cmap, vmin=vmin, vmax=vmax, shading='nearest', zorder=1)
+        x, y = self.ideal_grid_coords[:, 0], self.ideal_grid_coords[:, 1]
+        u, v = res[:, 0], -res[:, 1]
+        ax.quiver(
+            x, y, u, v, 
+            color=quiver_color, 
+            width=3e-3, 
+            pivot='tail',
+            angles='xy',
+            zorder=5
+        )
+        cbar = fig.colorbar(mesh, ax=ax, fraction=0.046, pad=0.04)
+        cbar.set_label(f"Residual ({units})")
+        ax.set_aspect('equal')
+        ax.set_xlabel(r'X ($\mathrm{\mu m}$)')
+        ax.set_ylabel(r'Y ($\mathrm{\mu m}$)')
+        ax.set_title(title)
+        
+        return fig, ax
+
+    def plot_cross_validation_map(
+        self,
+        test_calib: "CalibrationModel",
+        ax=None,
+        component='mag',
+        units='nm',
+        cmap='Blues',
+        vmin=None,
+        vmax=None,
+        quiver_color='gray'
+    ):
+        """
+        Calculates and plots the cross-validation residuals (this model's correction 
+        applied to a test model's grid).
+        """
+        cv_results = self.cross_validate(test_calib=test_calib, units=units)
+        res = cv_results['residuals']
+        
+        if ax is None:
+            fig, ax = plt.subplots(1, 1, figsize=(6.5, 5))
+        else:
+            fig = ax.get_figure()
+            
+        x_lin = np.linspace(-test_calib.config.ideal_pitch*test_calib.config.ncols/2 + test_calib.config.ideal_pitch/2, 
+                             test_calib.config.ideal_pitch*test_calib.config.ncols/2 - test_calib.config.ideal_pitch/2, test_calib.config.ncols)
+        y_lin = np.linspace(test_calib.config.ideal_pitch*test_calib.config.nrows/2 - test_calib.config.ideal_pitch/2, 
+                           -test_calib.config.ideal_pitch*test_calib.config.nrows/2 + test_calib.config.ideal_pitch/2, test_calib.config.nrows)
+        xv, yv = np.meshgrid(x_lin, y_lin)
+
+        if component == 'mag':
+            values = np.linalg.norm(res, axis=1)
+            title = f"Cross-Validation Error Magnitude ({units})"
+        elif component == 'x':
+            values = res[:, 0]
+            title = f"Cross-Validation X Error ({units})"
+            if vmin is None and vmax is None:
+                vmax = np.max(np.abs(values))
+                vmin = -vmax
+        elif component == 'y':
+            values = res[:, 1]
+            title = f"Cross-Validation Y Error ({units})"
+            if vmin is None and vmax is None:
+                vmax = np.max(np.abs(values))
+                vmin = -vmax
+        else:
+            raise ValueError("component must be one of: 'mag', 'x', 'y'")
+
+        Z = np.full(xv.shape, np.nan)
+        for i, (cx, cy) in enumerate(test_calib.ideal_grid_coords):
+            c = np.argmin(np.abs(x_lin - cx))
+            r = np.argmin(np.abs(y_lin - cy))
+            Z[r, c] = values[i]
+
+        mesh = ax.pcolormesh(xv, yv, Z, cmap=cmap, vmin=vmin, vmax=vmax, shading='nearest', zorder=1)
+        x, y = test_calib.ideal_grid_coords[:, 0], test_calib.ideal_grid_coords[:, 1]
+        u, v = res[:, 0], -res[:, 1]
+        ax.quiver(
+            x, y, u, v, 
+            color=quiver_color, 
+            width=3e-3, 
+            pivot='tail',
+            angles='xy',
+            zorder=5
+        )
+
+        cbar = fig.colorbar(mesh, ax=ax, fraction=0.046, pad=0.04)
+        cbar.set_label(f"Residual ({units})")
+        ax.set_aspect('equal')
+        ax.set_xlabel(r'X ($\mathrm{\mu m}$)')
+        ax.set_ylabel(r'Y ($\mathrm{\mu m}$)')
+        # mean_err = cv_results['mean_error']
+        ax.set_title(f"{title}")
+        return fig, ax
