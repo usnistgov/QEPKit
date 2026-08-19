@@ -9,3 +9,5 @@ _deprecated
 env/
 *.egg-info/
 .cache/
+build/
+dist/
