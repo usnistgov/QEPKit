@@ -114,6 +114,15 @@ def plot_power_series(
     ax.set_ylabel(r'Pump power ($\mathrm{\mu W}$)', fontsize=DEFAULT_FONTS['labels'])
     ax.set_yscale(yscale)
     ax.set_xscale(xscale)
+    
+    # testing an axis formatter
+    if yscale == 'log':
+        import matplotlib.ticker as ticker
+        ax.yaxis.set_major_locator(ticker.LogLocator(base=10.0, numticks=10))
+        ax.yaxis.set_major_formatter(ticker.LogFormatterMathtext(labelOnlyBase=True))
+        ax.yaxis.set_minor_locator(ticker.LogLocator(base=10.0, subs='all', numticks=15))
+        ax.yaxis.set_minor_formatter(ticker.NullFormatter())
+
     # ax.set_ylim(np.min(powers), np.max(powers))
     ax.tick_params(axis='both', labelsize=DEFAULT_FONTS['xticks'])
     return (fig, ax)
