@@ -19,8 +19,8 @@ from shapely.affinity import translate, rotate
 from shapely.geometry import box, Polygon, MultiPolygon
 
 from .utils import cell_area
-from .fiducial_layout import LayoutSpec
-from .configs import DeviceSpec, LibrarySpec, LabelSpec, AssignmentSpec
+# from .fiducial_layout import LayoutSpec
+from .configs import DeviceSpec, LibrarySpec, LabelSpec, AssignmentSpec, LayoutSpec
 from .text import (
     text_to_polygons,
     load_fonts,
