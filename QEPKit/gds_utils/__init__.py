@@ -12,6 +12,7 @@ from .configs import (
     LibrarySpec,
     LabelSpec,
     AssignmentSpec,
+    LayoutSpec,
     # BaseMarkerSpec,
     # DotArrayMarkerSpec,
     # CrossMarkerSpec,
@@ -41,6 +42,7 @@ __all__ = [
     "LibrarySpec",
     "LabelSpec",
     "AssignmentSpec",
+    "LayoutSpec",
 
     # misc utilities
     "text_to_polygons",
