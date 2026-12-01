@@ -1,5 +1,5 @@
 # Installation Guide
-QEPKit uses `uv` for dependency management. First, download or clone the QEPKit repository to your local machine or access it via your shared network drive.
+`uv` is the recommended package manager to set up a QEPKit environment. First, download or clone the QEPKit repository to your local machine.
 
 
 ## 1. Get the Source Code
