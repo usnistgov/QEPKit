@@ -1,0 +1,76 @@
+<html><head><title>Localization Gallery</title>
+<style>
+
+details > summary {
+    display: list-item;
+    list-style: disclosure-closed inside;
+    cursor: pointer;
+    margin: 2px 0;
+}
+details[open] > summary {
+    list-style: disclosure-open inside;
+}
+
+.dataset > summary { font-weight: bold; font-size: 1.2em; }
+.grid > summary { font-weight: bold; font-size: 1.1em; }
+.field > summary { font-weight: normal; font-size: 1em; }
+.dot > summary { font-weight: normal; font-size: 0.95em; }
+.field_group {
+    display: flex;
+    flex-direction: row; /* horizontal layout */
+    flex-wrap: wrap; /* wrap to next row if needed */
+    gap: 6px;
+    margin-bottom: 15px;
+}
+.image_filter_group {
+    display: flex;
+    flex-direction: row; /* images in the image filter group are horizontal */
+    flex-wrap: wrap;
+    gap: 5px;
+    align-items: flex-start;
+}
+
+img {
+    width: 500px;
+    height: 300px;
+    object-fit: contain;
+    margin: 0;
+}
+
+div.imgbox {
+    display: inline-block;
+    text-align: center;
+}
+div.imgbox p {
+    margin: 0 0 5px 0;
+}
+
+details {
+    margin-left: 15px;
+}
+
+</style></head><body>
+<details class="dataset"><summary>mock_quadrant</summary>
+<details class="grid"><summary>grid1</summary>
+<details class="field"><summary>A0</summary>
+<div class="field_group"><div class="image_filter_group"><div class="imgbox"><p>800nm</p><img src="grid1\A0\800nm\field_overlay.png" loading="lazy"></div></div></div></details>
+<details class="field"><summary>A1</summary>
+<div class="field_group"><div class="image_filter_group"><div class="imgbox"><p>800nm</p><img src="grid1\A1\800nm\field_overlay.png" loading="lazy"></div></div></div></details>
+<details class="field"><summary>A2</summary>
+<div class="field_group"><div class="image_filter_group"><div class="imgbox"><p>800nm</p><img src="grid1\A2\800nm\field_overlay.png" loading="lazy"></div></div></div></details>
+</details>
+<details class="grid"><summary>grid2</summary>
+<details class="field"><summary>A1</summary>
+<div class="field_group"><div class="image_filter_group"><div class="imgbox"><p>field_overlay.png</p><img src="grid2\A1\field_overlay.png" loading="lazy"></div></div></div></details>
+<details class="field"><summary>A2</summary>
+<div class="field_group"><div class="image_filter_group"><div class="imgbox"><p>field_overlay.png</p><img src="grid2\A2\field_overlay.png" loading="lazy"></div></div></div></details>
+<details class="field"><summary>A3</summary>
+<div class="field_group"><div class="image_filter_group"><div class="imgbox"><p>field_overlay.png</p><img src="grid2\A3\field_overlay.png" loading="lazy"></div></div></div></details>
+</details>
+<details class="grid"><summary>grid3</summary>
+<details class="field"><summary>A1</summary>
+<div class="field_group"><div class="image_filter_group"><div class="imgbox"><p>950nm</p><img src="grid3\A1\950nm\field_overlay.png" loading="lazy"></div></div></div></details>
+</details>
+</details>
+
+</body></html>

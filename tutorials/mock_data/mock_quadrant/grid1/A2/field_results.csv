@@ -1,0 +1,2 @@
+,field,bpf,converged,iterations,stage_x,stage_y,stage_z,nav_time,imaging_time,emitter_selection_time,measurement_time,save_dir
+0,A2,800nm,True,5,2166.296,1705.1360000000002,1540.762,24.944189499947242,2.8689043999183923,6.2780933000613,469.17586489999667,Z:\Projects\QD_positioning\Data\20260714_SA180\New_data\grid-1\A2\800nm

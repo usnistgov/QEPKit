@@ -1,0 +1,1 @@
+{'min_distance': 25, 'bounds': (309, 709), 'ymax': (313, 713), 'ndots': 5, 'lowBrightness': 75, 'upBrightness': 100, 'sym_tol_percentage': 100}
