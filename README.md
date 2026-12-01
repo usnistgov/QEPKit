@@ -2,7 +2,6 @@
 
 ## Description
 A complimentary data analysis package to process quantum emitter localization and spectroscopic data acquired from experiments using pyQD (https://github.com/usnistgov/pyQD).
-<!-- [A brief 2-3 sentence description of what the software does and how it relates to the research paper.] -->
 
 ## Disclaimer
 This software was developed at the National Institute of Standards and Technology by employees of the Federal Government in the course of their official duties. Pursuant to title 17 Section 105 of the United States Code this software is not subject to copyright protection and is in the public domain. 
@@ -13,20 +12,31 @@ The mention of specific commercial products or organizations does not imply endo
 
 ## Status: Maintenance Mode
 This repository is primarily a snapshot of the software used for the associated publication. It is in maintenance mode, meaning it is not under active development for new features, but occasional updates or critical bug fixes may be pushed intermittently.
-<!-- we can maybe point to a forked version on my personal github that I would push any updates to? -->
 
-<!-- do we need this? -->
-<!-- ## Installation & Usage
-* **Prerequisites:** [e.g., Python 3.10+, MATLAB, etc.]
-* **Setup:** [e.g., pip install -r requirements.txt]
-* **Running:** [e.g., python main.py] -->
+## Installation & Usage
+* Setup and basic tutorials in `docs`
+
 
 ## Citation
-If you use this software in your research, please cite the following paper: [paper DOI coming soon]
-> [Insert Full Paper Citation Here]
 
-**Software DOI:** [Insert DOI provided by NIST Library/NPS here]
+If you use this software in your research, please cite the following paper:
+
+> Eshbaugh, W., Chanana, A., Perez, E., et al. Automated vector-scanning spectroscopy for large-scale characterization of single quantum emitters. *Optica*, 13(12), 2540–2548. (2026). https://doi.org/10.1364/OPTICA.609587
+
+```bibtex
+@article{eshbaugh_automated_2026,
+  title   = {Automated vector-scanning spectroscopy for large-scale characterization of single quantum emitters},
+  author  = {Eshbaugh, William and Chanana, Ashish and Perez, Edgar and Song, Junyeob and Copeland, Craig R. and Al Ghadani, Sulaiman and McBride, Daniel and Siwakoti, Prasiddha and Volpato, Maria Carolina and Rastelli, Armando and Covre da Silva, Saimon Filipe and Segovia-Dominguez, Ignacio and Addamane, Sadhvikas and Srinivasan, Kartik and Flagg, Edward B. and Davanco, Marcelo},
+  journal = {Optica},
+  volume  = {13},
+  number  = {12},
+  pages   = {2540--2548},
+  year    = {2026},
+  issn    = {2334-2536},
+  doi     = {10.1364/OPTICA.609587}
+}
+```
 
 ## Contact
-* **PI:** Marcelo Davanco (marcelo.davanco@nist.gov)
+* **PI:** Kartik Srinivasan (kartik.srinivasan@nist.gov)
 * **Primary Developer:** Will Eshbaugh (william.eshbaugh@nist.gov | wge00001@mix.wvu.edu)
