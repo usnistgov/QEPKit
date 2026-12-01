@@ -1,6 +1,4 @@
 # Installation Guide
-`uv` is the recommended package manager to set up a QEPKit environment. First, download or clone the QEPKit repository to your local machine.
-
 
 ## 1. Get the Source Code
 First, clone the QEPKit repository to your local machine using Git, or download manually.
@@ -10,7 +8,7 @@ git clone https://github.com/usnistgov/QEPKit
 ```
 
 ## 1. Standard Installation
-This standard installation includes everything you need to run batch analysis scripts via the `qepkit-analyze` CLI, as well as the Jupyter tools required to run the interactive tutorial notebooks in VS Code or your browser.
+Install using the package manager of your choice (`uv`, `conda`, etc...). This standard installation includes everything you need to run batch analysis scripts via the `qepkit-analyze` CLI, as well as the Jupyter tools required to run the interactive tutorial notebooks in VS Code or your browser.
 Navigate into the QEPKit folder and install it:
 
 ```bash
