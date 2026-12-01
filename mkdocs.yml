@@ -19,6 +19,7 @@ plugins:
   - mkdocs-jupyter
   - include-markdown
   - mkdocs-rich-argparse:
+      package: qepkit
       module: QEPKit.scripts.batch_analysis
       factory: get_parser
 
