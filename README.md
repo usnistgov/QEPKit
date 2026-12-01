@@ -14,7 +14,7 @@ The mention of specific commercial products or organizations does not imply endo
 This repository is primarily a snapshot of the software used for the associated publication. It is in maintenance mode, meaning it is not under active development for new features, but occasional updates or critical bug fixes may be pushed intermittently.
 
 ## Installation & Usage
-Setup and basic tutorials in `docs`
+Setup and basic tutorials in `docs`. Note that formal API documentation is incomplete, but tutorial notebooks provided minimum working examples for the different modules.
 
 
 ## Citation
